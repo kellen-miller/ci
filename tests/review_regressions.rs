@@ -264,3 +264,56 @@ fn provenance_preserves_build_dependencies_metadata_and_empty_byproducts() {
         );
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn renovate_validate_runs_outside_checkout_with_absolute_config() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    fixture.write("renovate.json", "{}\n");
+    let runner_temp = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    let record = runner_temp.path().join("npx-call");
+    let npx = bin.path().join("npx");
+    fs::write(
+        &npx,
+        format!(
+            "#!/bin/sh\npwd > '{record}'\nprintf '%s\\n' \"$@\" >> '{record}'\n",
+            record = record.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&npx, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let path = format!(
+        "{}:{}",
+        bin.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    succeeded(
+        fixture
+            .cli("renovate-validate")
+            .env("PATH", path)
+            .env("RUNNER_TEMP", runner_temp.path())
+            .env("CONFIG_FILE", "renovate.json")
+            .env("GLOBAL_CONFIG", "false")
+            .env("RENOVATE_VERSION", "44.145.3")
+            .output()
+            .unwrap(),
+    );
+
+    let call = fs::read_to_string(record).unwrap();
+    let mut lines = call.lines();
+    assert_eq!(
+        Path::new(lines.next().unwrap()).canonicalize().unwrap(),
+        runner_temp.path().canonicalize().unwrap()
+    );
+    let arguments: Vec<&str> = lines.collect();
+    assert_eq!(
+        arguments.last().map(Path::new).unwrap(),
+        fixture.root().canonicalize().unwrap().join("renovate.json")
+    );
+    assert!(arguments.contains(&"renovate@44.145.3"), "{arguments:?}");
+    assert!(arguments.contains(&"--no-global"), "{arguments:?}");
+}

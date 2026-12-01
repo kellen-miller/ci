@@ -106,8 +106,12 @@ pub fn run(operation: &str) -> Result<()> {
         }
 
         "renovate-validate" => {
+            // Run outside the caller's checkout so npm does not apply the
+            // repository's own engines/devEngines to the Renovate package.
+            let config = fs::canonicalize(env::var("CONFIG_FILE")?)?;
+            let workdir = env::var_os("RUNNER_TEMP").map_or_else(env::temp_dir, PathBuf::from);
             let mut cmd = command::script("npx");
-            cmd.args([
+            cmd.current_dir(workdir).args([
                 "--yes",
                 "--package",
                 &format!("renovate@{}", env::var("RENOVATE_VERSION")?),
@@ -118,7 +122,7 @@ pub fn run(operation: &str) -> Result<()> {
                 cmd.arg("--no-global");
             }
 
-            command::run(cmd.arg(env::var("CONFIG_FILE")?))?;
+            command::run(cmd.arg(config))?;
         }
 
         "platform-matrix" => {
