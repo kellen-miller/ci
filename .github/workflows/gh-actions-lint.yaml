@@ -27,7 +27,7 @@ jobs:
           fetch-depth: 0
       - name: Detect workflow changes
         id: paths
-        uses: kellen-miller/ci/.github/actions/changed-paths@349cce1044cfe84a8ad80cce226d760b6a9d3485
+        uses: kellen-miller/ci/.github/actions/changed-paths@03d4d45299226a09f2d9be3993c12b253a07802f
         with:
           filters: >-
             {"workflows":[".github/**","action.yml","action.yaml",".actionlint*","actionlint*",".shellcheckrc",".zizmor*","zizmor*"]}
@@ -39,7 +39,7 @@ jobs:
           filter_mode: nofilter
           fail_level: any
       - name: Validate workflow security policy
-        uses: kellen-miller/ci/.github/actions/validate-workflow-security@349cce1044cfe84a8ad80cce226d760b6a9d3485
+        uses: kellen-miller/ci/.github/actions/validate-workflow-security@03d4d45299226a09f2d9be3993c12b253a07802f
         if: ${{ !cancelled() && (steps.paths.outcome != 'success' || fromJSON(steps.paths.outputs.changes).workflows) }}
         with:
           allow-pull-request-target: ${{ inputs.allow-pull-request-target }}
