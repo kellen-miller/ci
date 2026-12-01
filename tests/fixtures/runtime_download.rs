@@ -17,12 +17,12 @@ fn main() {
     }
 
     let arguments = env::args().skip(1).collect::<Vec<_>>();
-    let expected = ["--fail", "--silent", "--show-error", "--location", "--retry", "3", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15", "--max-time", "120"];
-    if arguments.len() != 17 || arguments[..14] != expected || arguments[15] != "-o" {
+    let expected = ["--fail", "--silent", "--show-error", "--location", "--retry", "5", "--retry-all-errors", "--retry-max-time", "240", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "15", "--max-time", "120"];
+    if arguments.len() != 20 || arguments[..17] != expected || arguments[18] != "-o" {
         fail("unexpected curl arguments");
     }
 
-    let url = &arguments[14];
+    let url = &arguments[17];
     let expected_base = match env::var("RUNTIME_EXPECTED_BASE") {
         Ok(value) => value,
         Err(error) => fail(&format!("expected release URL is missing: {error}")),
@@ -35,7 +35,7 @@ fn main() {
         fail(&format!("unexpected release URL: {url}"));
     }
 
-    let output = PathBuf::from(&arguments[16]);
+    let output = PathBuf::from(&arguments[19]);
     let expected_directory = match env::var("RUNTIME_EXPECTED_OUTPUT") {
         Ok(value) => PathBuf::from(value),
         Err(error) => fail(&format!("expected output directory is missing: {error}")),

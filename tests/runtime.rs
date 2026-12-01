@@ -284,6 +284,23 @@ fn bootstrap_downloads_versioned_platform_assets_and_executes_after_checksum() {
 }
 
 #[test]
+fn failed_download_reports_asset_and_leaves_no_partial_cache() {
+    let fixture = RuntimeFixture::new();
+    let result = fixture.bootstrap(&["should-not-run"], None, true);
+    assert!(!result.status.success());
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("Failed to download CI runtime asset after retries:"));
+    assert!(stderr.contains(&fixture.archive_name()));
+    assert!(!fixture.runtime_log.exists());
+    assert!(
+        !fixture
+            .cache_directory()
+            .join(fixture.archive_name())
+            .exists()
+    );
+}
+
+#[test]
 fn incorrect_or_missing_checksum_record_stops_before_runtime_execution() {
     let fixture = RuntimeFixture::new();
     fixture.package_recorder();

@@ -28,9 +28,18 @@ directory="${RUNNER_TEMP:?Set RUNNER_TEMP to a private directory}/personal-ci/$v
 mkdir -p "$directory"
 archive="ci-$target.tar.gz"
 base="https://github.com/kellen-miller/ci/releases/download/v$version"
+# GitHub's release CDN intermittently returns transient errors (e.g. 618) and 404s
+# right after a release is published, so retry every failure with exponential backoff.
+download() {
+  if ! curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-max-time 240 --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 "$1" -o "$2"; then
+    rm -f "$2"
+    echo "Failed to download CI runtime asset after retries: $1" >&2
+    exit 1
+  fi
+}
 if [[ ! -f "$directory/$archive" || ! -f "$directory/$archive.sha256" ]]; then
-  curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 "$base/$archive" -o "$directory/$archive"
-  curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 120 "$base/$archive.sha256" -o "$directory/$archive.sha256"
+  download "$base/$archive" "$directory/$archive"
+  download "$base/$archive.sha256" "$directory/$archive.sha256"
 fi
 expected="$(awk -v name="$archive" '$2 == name {print $1}' "$directory/$archive.sha256")"
 [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid CI runtime checksum record' >&2; exit 1; }
