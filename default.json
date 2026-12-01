@@ -90,6 +90,17 @@
       "minimumReleaseAge": null
     },
     {
+      "description": "Never track kellen-miller/ci main: most main commits publish no matching runtime, so rust-check rejects them. Pin `@<sha> # vX.Y.Z` and Renovate follows release tags only.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "kellen-miller/ci"
+      ],
+      "matchCurrentValue": "/^(main|master)$/",
+      "enabled": false
+    },
+    {
       "description": "Delay npm and PyPI updates so brand-new compromised releases have time to be detected and pulled.",
       "matchDatasources": [
         "npm",

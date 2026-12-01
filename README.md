@@ -368,6 +368,11 @@ Docker ARG versions. Private registry credentials, organization package
 exceptions, mutable CI-reference exemptions and token-specific workarounds are
 excluded. The source policy's disabled vulnerability-alert updates are retained.
 
+Consumers must pin this repository's actions as `@<sha> # vX.Y.Z` (a release
+tag). Renovate then moves them only to new releases, whose runtime is published.
+Pins commented `# main` are not updated: most `main` commits (for example lock
+file maintenance) have no matching runtime, and `rust-check` rejects them.
+
 See the [schedule documentation](https://docs.renovatebot.com/configuration-options/#schedule).
 The preset uses UTC unless the consumer sets `timezone`.
 
