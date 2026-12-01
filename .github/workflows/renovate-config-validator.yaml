@@ -40,7 +40,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CONFIG_FILE: ${{ inputs.config-file }}
-        uses: kellen-miller/ci/.github/actions/run@349cce1044cfe84a8ad80cce226d760b6a9d3485
+        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
         with:
           operation: renovate-changes
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -53,6 +53,6 @@ jobs:
           CONFIG_FILE: ${{ inputs.config-file }}
           GLOBAL_CONFIG: ${{ inputs.global-config }}
           RENOVATE_VERSION: ${{ inputs.renovate-version }}
-        uses: kellen-miller/ci/.github/actions/run@349cce1044cfe84a8ad80cce226d760b6a9d3485
+        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
         with:
           operation: renovate-validate
