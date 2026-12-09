@@ -8,7 +8,7 @@ use anyhow::{Result, ensure};
 use flate2::{Compression, write::GzEncoder};
 use sha2::{Digest, Sha256};
 
-use crate::{cargo_version, command, repository};
+use crate::{command, repository};
 
 /// Qualify a native release archive through the consumer's checksum loader.
 ///
@@ -122,18 +122,5 @@ pub fn package(target: &str, binary: &Path, output: &Path) -> Result<()> {
         format!("{}  {name}\n", hex::encode(hash.finalize())),
     )?;
     println!("Packaged {}", archive_path.display());
-    Ok(())
-}
-
-/// Synchronize release metadata before compiling platform archives.
-///
-/// # Errors
-/// Rejects non-stable versions or malformed package metadata.
-pub fn prepare_version(root: &Path, version: &str) -> Result<()> {
-    for edit in cargo_version::plan_version(&[root.to_path_buf()], version, &[])? {
-        fs::write(edit.path, edit.text)?;
-    }
-
-    fs::write(root.join("runtime-version"), format!("{version}\n"))?;
     Ok(())
 }

@@ -72,6 +72,7 @@ impl Repository {
             ("src/lib.rs", ""),
             ("Cargo.toml", MANIFEST),
             ("Cargo.lock", LOCK),
+            ("runtime-version", "1.0.0\n"),
         ] {
             repository.write(path, content);
         }
@@ -196,6 +197,9 @@ fn invalid_inputs_are_refused_before_any_write() {
         ("GH_TOKEN", ""),
         ("GITHUB_REPOSITORY", "not/a/repository"),
         ("PACKAGES", "missing"),
+        ("RELEASE_FILES", "missing-file"),
+        ("RELEASE_FILES", "Cargo.toml"),
+        ("RELEASE_FILES", "src"),
     ] {
         let (output, _) = repository.release(&[(key, value)]);
         assert!(!output.status.success(), "{key}={value} was accepted");
@@ -264,4 +268,23 @@ fn uncommitted_release_file_edits_are_refused() {
     );
     assert_eq!(repository.git(&["rev-parse", "HEAD"]), repository.base);
     assert_eq!(repository.remote_main(), repository.base);
+}
+
+#[test]
+fn release_files_join_the_release_commit() {
+    let repository = Repository::new();
+    repository.write("runtime-version", "1.1.0\n");
+    let (output, outputs) = repository.release(&[("RELEASE_FILES", "runtime-version")]);
+    successful(&output);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    assert_eq!(outputs, format!("commit={commit}\n"));
+    assert_eq!(repository.remote_main(), commit);
+    assert_eq!(
+        repository.git(&["show", "--name-only", "--format=", "HEAD"]),
+        "Cargo.lock\nCargo.toml\nruntime-version"
+    );
+
+    let (output, outputs) = repository.release(&[("RELEASE_FILES", "runtime-version")]);
+    successful(&output);
+    assert_eq!(outputs, format!("commit={commit}\n"));
 }

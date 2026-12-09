@@ -326,11 +326,18 @@ after a failed push is refused, so re-run from the current branch. Release
 files with uncommitted changes are refused rather than committed. All changed
 tracked files land in one `chore(release): <version> [skip ci]` commit, pushed
 as a fast-forward, and `commit` is output for the build and tag.
-Already-matching versions output `HEAD` without committing. The `token` must
+Already-matching versions output `HEAD` without committing. `release-files` lists
+other files the caller already rewrote for the release (such as a version
+file); they join the same commit. The `token` must
 bypass the branch's rulesets: mint it with `github-app-auth` (`configure-git:
 true` sets the commit identity) from an App listed as an always-bypass actor on
 those rulesets. The token reaches git only through a credential helper, never
-arguments or config; persisted checkout credentials are ignored for the push. The runner needs `cargo`; no registry access is required.
+arguments or config; persisted checkout credentials are ignored for the push.
+`scripts/setup-release-app.sh <key.pem> [owner/repo...]` prepares repositories
+for the `kellen-miller-release` App: it checks the installation, sets
+`RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`, and adds the App as an
+always-bypass actor to PR and status-check rulesets (`--dry-run` to preview;
+no repositories discovers owned Cargo repositories). The runner needs `cargo`; no registry access is required.
 
 GHCR publication uses `docker-publish-core` directly: set `image` to
 `ghcr.io/<owner>/<image>`, `registry: ghcr.io`, `registry-username` to the actor and
@@ -475,10 +482,11 @@ versions, starting at `0.1.0`. A commit without a release-triggering change skip
 build and publication. All five platform archives must pass native qualification
 before publication. The workflow synchronizes Cargo and loader metadata with a
 `chore(release): <version> [skip ci]` commit directly to `main`, then all platform
-builds and publication check out that exact commit. A repository-specific SSH
-key, stored as `RUNTIME_RELEASE_SSH_KEY`, bypasses PR and required-check rules
-for this metadata push. `.github/rulesets/repositories.json` owns this exception;
-force-push protection remains enforced. Ordinary changes still require PRs.
+builds and publication check out that exact commit. The push goes through
+`commit-release-version` (with `release-files: runtime-version`) using a
+`kellen-miller-release` App token; that App is the always-bypass actor on the PR
+and required-check rulesets, while force-push protection remains enforced.
+Ordinary changes still require PRs.
 The skip marker prevents the metadata push from starting a second release run;
 the current run continues through qualification and publication. A concurrent
 update to `main` rejects the push instead of overwriting it; retry on current main.

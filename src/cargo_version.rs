@@ -421,9 +421,10 @@ fn with_token<'a>(command: &'a mut Command, server: &str) -> &'a mut Command {
 /// file is written. The checkout must be exactly the release branch's remote
 /// tip, so the bypass push can carry nothing but the release commit and a
 /// retry after a failed push cannot report an unpublished commit. One commit
-/// carries every changed tracked manifest and lockfile, marked `[skip ci]` so
-/// its push does not start another release run; files to edit must have no
-/// uncommitted changes. The push is a fast-forward only. The caller configures
+/// carries every changed tracked manifest and lockfile plus the caller's
+/// `RELEASE_FILES` (already rewritten for this release, such as a version
+/// file), marked `[skip ci]` so its push does not start another release run;
+/// Cargo files to edit must have no uncommitted changes. The push is a fast-forward only. The caller configures
 /// the commit identity (github-app-auth `configure-git`) and supplies a token
 /// allowed to bypass the branch's rulesets.
 ///
@@ -475,6 +476,18 @@ pub fn commit() -> Result<()> {
         );
     }
 
+    // Files the caller already rewrote for this release ride in the same commit.
+    let mut release_files = Vec::new();
+    for file in list("RELEASE_FILES") {
+        let path = dunce::canonicalize(top.join(&file))
+            .with_context(|| format!("release file {file} does not exist"))?;
+        ensure!(
+            path.starts_with(&top) && path.is_file(),
+            "release file {file} must be a file inside the repository"
+        );
+        release_files.push(path);
+    }
+
     command::run(
         Command::new("git")
             .current_dir(&top)
@@ -504,11 +517,17 @@ pub fn commit() -> Result<()> {
 
     let edits = plan_version(&directories, &version, &packages)?;
     for edit in &edits {
+        let path = dunce::canonicalize(&edit.path)?;
         ensure!(
-            edit.path.starts_with(&top),
+            path.starts_with(&top),
             "{} is outside the repository at {}",
             edit.path.display(),
             top.display()
+        );
+        ensure!(
+            !release_files.contains(&path),
+            "release file {} is also a Cargo file this command edits",
+            edit.path.display()
         );
     }
 
@@ -543,7 +562,25 @@ pub fn commit() -> Result<()> {
         fs::write(&edit.path, &edit.text)?;
     }
 
-    if !tracked.is_empty() {
+    let mut commit_paths: Vec<PathBuf> = tracked.iter().map(|path| top.join(path)).collect();
+    commit_paths.extend(release_files);
+    let staged = if commit_paths.is_empty() {
+        String::new()
+    } else {
+        command::run(
+            Command::new("git")
+                .current_dir(&top)
+                .args(["add", "--"])
+                .args(&commit_paths),
+        )?;
+        command::capture(
+            Command::new("git")
+                .current_dir(&top)
+                .args(["diff", "--cached", "--name-only", "--"])
+                .args(&commit_paths),
+        )?
+    };
+    if !staged.trim().is_empty() {
         command::run(
             Command::new("git")
                 .current_dir(&top)
@@ -554,7 +591,7 @@ pub fn commit() -> Result<()> {
                     &format!("chore(release): {version} [skip ci]"),
                     "--",
                 ])
-                .args(&tracked),
+                .args(&commit_paths),
         )?;
         command::run(
             with_token(&mut Command::new("git"), &server)

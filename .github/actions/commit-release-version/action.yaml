@@ -13,6 +13,9 @@ inputs:
   packages:
     description: Comma/newline-separated workspace members to release; empty releases every member
     default: ''
+  release-files:
+    description: Comma/newline-separated repository files already rewritten for this release (such as a version file), committed with the Cargo changes
+    default: ''
   release-branch:
     description: Branch that receives the release commit
     default: main
@@ -30,5 +33,6 @@ runs:
         VERSION: ${{ inputs.version }}
         DIRECTORIES: ${{ inputs.directories }}
         PACKAGES: ${{ inputs.packages }}
+        RELEASE_FILES: ${{ inputs.release-files }}
         RELEASE_BRANCH: ${{ inputs.release-branch }}
       run: bash "$GITHUB_ACTION_PATH/../run.sh" commit-release-version
