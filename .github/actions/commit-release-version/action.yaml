@@ -1,0 +1,38 @@
+name: Commit release version
+description: Commit a Cargo release version to the release branch with [skip ci] and output the commit to build
+inputs:
+  version:
+    description: Stable release version, such as the release action's version output
+    required: true
+  token:
+    description: Token allowed to push past the release branch's rulesets; configure its git identity first (github-app-auth configure-git)
+    required: true
+  directories:
+    description: Comma/newline-separated Cargo package or workspace directories; all are released in one commit
+    default: .
+  packages:
+    description: Comma/newline-separated workspace members to release; empty releases every member
+    default: ''
+  release-files:
+    description: Comma/newline-separated repository files already rewritten for this release (such as a version file), committed with the Cargo changes
+    default: ''
+  release-branch:
+    description: Branch that receives the release commit
+    default: main
+outputs:
+  commit:
+    description: Commit to build and tag; HEAD unchanged when every version already matches
+    value: ${{ steps.commit.outputs.commit }}
+runs:
+  using: composite
+  steps:
+    - id: commit
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+        DIRECTORIES: ${{ inputs.directories }}
+        PACKAGES: ${{ inputs.packages }}
+        RELEASE_FILES: ${{ inputs.release-files }}
+        RELEASE_BRANCH: ${{ inputs.release-branch }}
+      run: bash "$GITHUB_ACTION_PATH/../run.sh" commit-release-version

@@ -194,6 +194,7 @@ and `kubernetes-version` when reproducibility is required.
 | `terraform-plan-comment` | Create or update an environment/directory-specific PR plan comment |
 | `clean-generated-output-dir` | Delete marked generated files inside an explicit workspace subtree |
 | `release` | Conventional Commit releases, optional path scoping and initial version |
+| `commit-release-version` | Push a `[skip ci]` Cargo version commit to the release branch for the build |
 | `stale-branch-cleanup` | Explicit repository targets, warning period and dry-run default |
 
 Use composite actions directly when combining checks in one job. Each action
@@ -306,6 +307,37 @@ CommonJS/ESM config without replacing consumer files. `extra-plugins` accepts
 public `package@version` specs. Shared tooling uses a committed public npm lockfile.
 Use an App/PAT token if release events need to trigger downstream workflows;
 GitHub's built-in token has event-trigger restrictions.
+
+`commit-release-version` keeps checked-in Cargo versions in step with releases.
+Give it the `release` action's dry-run `version`. `directories` (default `.`) lists
+package or workspace directories; `cargo metadata` finds their members, and
+`packages` narrows the release to named members (empty means all). Selected
+members with their own version get it directly; members inheriting
+`version.workspace = true` move `[workspace.package] version`, which is refused if
+an unselected member also inherits it. Path-dependency `version` requirements on
+selected packages and their `Cargo.lock` entries move with them; registry
+dependencies are untouched even when their version string matches. Formatting
+and comments are preserved; a lockfile edit that would need Cargo to
+re-resolve (moving onto a version a registry or Git package of the same name
+already has) is refused. Every input is validated before any write. The
+checkout must be exactly the remote tip of `release-branch` (default `main`),
+so the push carries nothing but the release commit; a moved branch or a retry
+after a failed push is refused, so re-run from the current branch. Release
+files with uncommitted changes are refused rather than committed. All changed
+tracked files land in one `chore(release): <version> [skip ci]` commit, pushed
+as a fast-forward, and `commit` is output for the build and tag.
+Already-matching versions output `HEAD` without committing. `release-files` lists
+other files the caller already rewrote for the release (such as a version
+file); they join the same commit. The `token` must
+bypass the branch's rulesets: mint it with `github-app-auth` (`configure-git:
+true` sets the commit identity) from an App listed as an always-bypass actor on
+those rulesets. The token reaches git only through a credential helper, never
+arguments or config; persisted checkout credentials are ignored for the push.
+`scripts/setup-release-app.sh <key.pem> [owner/repo...]` prepares repositories
+for the `kellen-miller-release` App: it checks the installation, sets
+`RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`, and adds the App as an
+always-bypass actor to PR and status-check rulesets (`--dry-run` to preview;
+no repositories discovers owned Cargo repositories). The runner needs `cargo`; no registry access is required.
 
 GHCR publication uses `docker-publish-core` directly: set `image` to
 `ghcr.io/<owner>/<image>`, `registry: ghcr.io`, `registry-username` to the actor and
@@ -450,10 +482,11 @@ versions, starting at `0.1.0`. A commit without a release-triggering change skip
 build and publication. All five platform archives must pass native qualification
 before publication. The workflow synchronizes Cargo and loader metadata with a
 `chore(release): <version> [skip ci]` commit directly to `main`, then all platform
-builds and publication check out that exact commit. A repository-specific SSH
-key, stored as `RUNTIME_RELEASE_SSH_KEY`, bypasses PR and required-check rules
-for this metadata push. `.github/rulesets/repositories.json` owns this exception;
-force-push protection remains enforced. Ordinary changes still require PRs.
+builds and publication check out that exact commit. The push goes through
+`commit-release-version` (with `release-files: runtime-version`) using a
+`kellen-miller-release` App token; that App is the always-bypass actor on the PR
+and required-check rulesets, while force-push protection remains enforced.
+Ordinary changes still require PRs.
 The skip marker prevents the metadata push from starting a second release run;
 the current run continues through qualification and publication. A concurrent
 update to `main` rejects the push instead of overwriting it; retry on current main.

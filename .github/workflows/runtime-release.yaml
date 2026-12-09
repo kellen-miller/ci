@@ -37,29 +37,26 @@ jobs:
           token: ${{ github.token }}
           first-release-version: '0.1.0'
           dry-run: 'true'
-      - name: Commit synchronized CLI version
-        id: version
+      - id: app
+        if: steps.release.outputs.version != ''
+        uses: ./.github/actions/github-app-auth
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          configure-git: 'true'
+      - name: Write runtime version
         if: steps.release.outputs.version != ''
         env:
           VERSION: ${{ steps.release.outputs.version }}
-          RELEASE_SSH_KEY: ${{ secrets.RUNTIME_RELEASE_SSH_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          cargo run --locked -- prepare-runtime-version "$VERSION"
-          if ! git diff --quiet -- Cargo.toml Cargo.lock runtime-version; then
-            git config user.name 'github-actions[bot]'
-            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git add Cargo.toml Cargo.lock runtime-version
-            git commit -m "chore(release): $VERSION [skip ci]"
-            release_dir="$(mktemp -d "$RUNNER_TEMP/release-ssh.XXXXXX")"
-            trap 'shred -u "$release_dir/key"' EXIT
-            printf '%s\n' "$RELEASE_SSH_KEY" > "$release_dir/key"
-            chmod 600 "$release_dir/key"
-            gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$release_dir/known_hosts"
-            export GIT_SSH_COMMAND="ssh -i $release_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$release_dir/known_hosts -o StrictHostKeyChecking=yes"
-            git push "git@github.com:$GITHUB_REPOSITORY.git" HEAD:refs/heads/main
-          fi
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: printf '%s\n' "$VERSION" > runtime-version
+      - name: Commit synchronized CLI version
+        id: version
+        if: steps.release.outputs.version != ''
+        uses: ./.github/actions/commit-release-version
+        with:
+          version: ${{ steps.release.outputs.version }}
+          token: ${{ steps.app.outputs.token }}
+          release-files: runtime-version
   build-cli-binary:
     name: Build CLI binary (${{ matrix.target }})
     needs: prepare-cli-version
