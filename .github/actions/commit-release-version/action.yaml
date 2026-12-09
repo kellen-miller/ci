@@ -7,15 +7,18 @@ inputs:
   token:
     description: Token allowed to push past the release branch's rulesets; configure its git identity first (github-app-auth configure-git)
     required: true
-  working-directory:
-    description: Cargo package directory holding Cargo.toml and Cargo.lock
+  directories:
+    description: Comma/newline-separated Cargo package or workspace directories; all are released in one commit
     default: .
+  packages:
+    description: Comma/newline-separated workspace members to release; empty releases every member
+    default: ''
   release-branch:
     description: Branch that receives the release commit
     default: main
 outputs:
   commit:
-    description: Commit to build and tag; HEAD unchanged when the version already matches
+    description: Commit to build and tag; HEAD unchanged when every version already matches
     value: ${{ steps.commit.outputs.commit }}
 runs:
   using: composite
@@ -25,6 +28,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         VERSION: ${{ inputs.version }}
-        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        DIRECTORIES: ${{ inputs.directories }}
+        PACKAGES: ${{ inputs.packages }}
         RELEASE_BRANCH: ${{ inputs.release-branch }}
       run: bash "$GITHUB_ACTION_PATH/../run.sh" commit-release-version

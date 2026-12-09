@@ -447,6 +447,8 @@ fn semantic_version_preparation_keeps_manifest_lock_and_loader_in_sync() {
         "[package]\nname = \"personal-ci\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
+    fs::create_dir(directory.path().join("src")).unwrap();
+    fs::write(directory.path().join("src/lib.rs"), "").unwrap();
     fs::write(directory.path().join("Cargo.lock"), "version = 4\n\n[[package]]\nname = \"personal-ci\"\nversion = \"0.1.0\"\n\n[[package]]\nname = \"dependency\"\nversion = \"0.1.0\"\n").unwrap();
     fs::write(directory.path().join("runtime-version"), "0.1.0\n").unwrap();
     for invalid in ["v0.2.0", "0.2.0-rc.1", "0.2.0+build", "invalid"] {

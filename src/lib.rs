@@ -2,6 +2,7 @@
 
 pub mod artifacts;
 pub mod branches;
+pub mod cargo_version;
 pub mod changed_paths;
 pub mod command;
 pub mod github;

@@ -308,17 +308,25 @@ public `package@version` specs. Shared tooling uses a committed public npm lockf
 Use an App/PAT token if release events need to trigger downstream workflows;
 GitHub's built-in token has event-trigger restrictions.
 
-`commit-release-version` keeps a Cargo package's checked-in version in step with
-its releases. Give it the `release` action's dry-run `version`; it writes that
-version into `Cargo.toml` and the package's `Cargo.lock` entry, commits only those
-files as `chore(release): <version> [skip ci]`, pushes to `release-branch`
-(default `main`), and outputs `commit`. Build, tag and publish from that commit.
-A version that already matches outputs `HEAD` without committing. The push is a
-fast-forward, so a branch that moved since checkout rejects it instead of being
-overwritten; re-run from the current branch. The `token` must bypass the branch's
-rulesets: mint it with `github-app-auth` (`configure-git: true` sets the commit
-identity) from an App listed as an always-bypass actor on those rulesets. The
-token reaches git only through a credential helper, never arguments or config.
+`commit-release-version` keeps checked-in Cargo versions in step with releases.
+Give it the `release` action's dry-run `version`. `directories` (default `.`) lists
+package or workspace directories; `cargo metadata` finds their members, and
+`packages` narrows the release to named members (empty means all). Selected
+members with their own version get it directly; members inheriting
+`version.workspace = true` move `[workspace.package] version`, which is refused if
+an unselected member also inherits it. Path-dependency `version` requirements on
+selected packages and their `Cargo.lock` entries move with them; registry
+dependencies are untouched even when their version string matches. Formatting
+and comments are preserved, and every input is validated before any write.
+All changed tracked files land in one `chore(release): <version> [skip ci]`
+commit pushed to `release-branch` (default `main`), and `commit` is output for
+the build and tag. Already-matching versions output `HEAD` without committing.
+The push is a fast-forward, so a branch that moved since checkout rejects it
+instead of being overwritten; re-run from the current branch. The `token` must
+bypass the branch's rulesets: mint it with `github-app-auth` (`configure-git:
+true` sets the commit identity) from an App listed as an always-bypass actor on
+those rulesets. The token reaches git only through a credential helper, never
+arguments or config. The runner needs `cargo`; no registry access is required.
 
 GHCR publication uses `docker-publish-core` directly: set `image` to
 `ghcr.io/<owner>/<image>`, `registry: ghcr.io`, `registry-username` to the actor and

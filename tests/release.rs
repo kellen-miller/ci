@@ -661,7 +661,7 @@ fn commit_release_version(
     let output = Command::new(BINARY)
         .arg("commit-release-version")
         .current_dir(&repository.root)
-        .env("WORKING_DIRECTORY", &repository.root)
+        .env("DIRECTORIES", &repository.root)
         .env("GITHUB_OUTPUT", &output_file)
         .env("GITHUB_SERVER_URL", format!("file://{}", server.display()))
         .env("GITHUB_REPOSITORY", "example/project")
@@ -697,6 +697,7 @@ fn commit_release_version_pushes_only_cargo_files_once_and_never_overwrites_main
         "version = 4\n\n[[package]]\nname = \"tool\"\nversion = \"1.0.0\"\n",
     )
     .unwrap();
+    repository.commit("src/lib.rs", "", "feat: library");
     repository.commit(
         "Cargo.toml",
         "[package]\nname = \"tool\"\nversion = \"1.0.0\"\n",

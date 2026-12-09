@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use personal_ci::{
-    artifacts, branches, changed_paths, command, github, helm, local_files, node, packaging,
-    release, repository, rust_check, tooling, workflow_commands, workflow_security,
+    artifacts, branches, cargo_version, changed_paths, command, github, helm, local_files, node,
+    packaging, release, repository, rust_check, tooling, workflow_commands, workflow_security,
 };
 
 #[derive(Parser)]
@@ -150,7 +150,7 @@ fn execute(operation: Operation) -> Result<()> {
         Operation::ConfigureBot => github::run("configure-bot"),
         Operation::StaleBranchCleanup => branches::run(),
         Operation::Release => release::run(),
-        Operation::CommitReleaseVersion => release::commit_version(),
+        Operation::CommitReleaseVersion => cargo_version::commit(),
         Operation::ReleaseFilter => release::filter_commits(),
     }
 }

@@ -4,14 +4,14 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{command, github, github_output};
+use crate::{command, github_output};
 
 #[derive(Deserialize)]
 struct CommitFilter {
@@ -101,133 +101,6 @@ pub fn filter_commits() -> Result<()> {
 
     serde_json::to_writer(io::stdout().lock(), &selected)?;
     Ok(())
-}
-
-/// Write a stable release version into a Cargo package manifest and its lockfile entry.
-///
-/// # Errors
-/// Returns an unstable version, an ambiguous manifest or lockfile, or a file failure.
-pub fn set_cargo_version(root: &Path, version: &str) -> Result<()> {
-    let parsed = semver::Version::parse(version)?;
-    ensure!(
-        parsed.pre.is_empty() && parsed.build.is_empty(),
-        "stable release version required"
-    );
-    let manifest_path = root.join("Cargo.toml");
-    let manifest = fs::read_to_string(&manifest_path)?;
-    let metadata: toml::Value = toml::from_str(&manifest)?;
-    let previous = metadata["package"]["version"]
-        .as_str()
-        .context("missing package version")?;
-    let name = metadata["package"]["name"]
-        .as_str()
-        .context("missing package name")?;
-    let lock_path = root.join("Cargo.lock");
-    let lock = fs::read_to_string(&lock_path)?;
-    let record = format!("name = \"{name}\"\nversion = \"{previous}\"");
-    ensure!(
-        lock.matches(&record).count() == 1,
-        "expected one root package in Cargo.lock"
-    );
-    let declaration = format!("version = \"{previous}\"");
-    ensure!(
-        manifest.matches(&declaration).count() == 1,
-        "expected one package version declaration"
-    );
-    fs::write(
-        manifest_path,
-        manifest.replacen(&declaration, &format!("version = \"{version}\""), 1),
-    )?;
-    fs::write(
-        lock_path,
-        lock.replacen(
-            &record,
-            &format!("name = \"{name}\"\nversion = \"{version}\""),
-            1,
-        ),
-    )?;
-    Ok(())
-}
-
-/// Commit a Cargo release version to the release branch and report the commit to build.
-///
-/// The commit carries `[skip ci]` so its push does not start another release run.
-/// The push is a fast-forward only: a release branch that moved since checkout
-/// rejects it instead of being overwritten. The caller configures the commit
-/// identity (github-app-auth `configure-git`) and supplies a token allowed to
-/// bypass the branch's rulesets.
-///
-/// # Errors
-/// Returns invalid inputs, version-file failures, or a rejected commit or push.
-pub fn commit_version() -> Result<()> {
-    let cwd = dunce::canonicalize(env::var("WORKING_DIRECTORY").unwrap_or_else(|_| ".".into()))?;
-    let version = env::var("VERSION").context("VERSION is required")?;
-    let branch = env::var("RELEASE_BRANCH")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "main".into());
-    command::run(
-        Command::new("git")
-            .current_dir(&cwd)
-            .args(["check-ref-format", "--branch", &branch])
-            .stdout(Stdio::null()),
-    )
-    .context("release-branch must be a valid branch name")?;
-
-    set_cargo_version(&cwd, &version)?;
-    let files = ["Cargo.toml", "Cargo.lock"];
-    let changes = command::capture(
-        Command::new("git")
-            .current_dir(&cwd)
-            .args(["status", "--porcelain", "--"])
-            .args(files),
-    )?;
-    if !changes.trim().is_empty() {
-        command::run(
-            Command::new("git")
-                .current_dir(&cwd)
-                .args([
-                    "commit",
-                    "--quiet",
-                    "--message",
-                    &format!("chore(release): {version} [skip ci]"),
-                    "--",
-                ])
-                .args(files),
-        )?;
-
-        // The helper reads GH_TOKEN when git asks, so the token never appears
-        // in arguments, the remote URL, or persisted configuration.
-        let server = env::var("GITHUB_SERVER_URL").unwrap_or_else(|_| "https://github.com".into());
-        let repository = env::var("GITHUB_REPOSITORY").context("GITHUB_REPOSITORY is required")?;
-        github::repository(&repository)?;
-        ensure!(
-            env::var("GH_TOKEN").is_ok_and(|token| !token.is_empty()),
-            "GH_TOKEN is required to push the release commit"
-        );
-        command::run(
-            Command::new("git")
-                .current_dir(&cwd)
-                .env("GIT_CONFIG_COUNT", "2")
-                .env("GIT_CONFIG_KEY_0", "credential.helper")
-                .env("GIT_CONFIG_VALUE_0", "")
-                .env("GIT_CONFIG_KEY_1", "credential.helper")
-                .env(
-                    "GIT_CONFIG_VALUE_1",
-                    "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$GH_TOKEN\"; }; f",
-                )
-                .args(["push", "--quiet"])
-                .arg(format!("{server}/{repository}.git"))
-                .arg(format!("HEAD:refs/heads/{branch}")),
-        )?;
-    }
-
-    let commit = command::capture(
-        Command::new("git")
-            .current_dir(&cwd)
-            .args(["rev-parse", "HEAD"]),
-    )?;
-    github_output::append("commit", commit.trim())
 }
 
 /// Invoke the Node-native engine once, returning its structured result.
