@@ -32,23 +32,31 @@ struct Document {
     document: DocumentMut,
 }
 
-/// Write a stable release version into Cargo packages, their workspace, the
-/// path-dependency requirements on them, and their lockfile entries.
+/// The new contents planned for one manifest or lockfile.
+pub struct FileEdit {
+    pub path: PathBuf,
+    pub text: String,
+}
+
+/// Plan a stable release version for Cargo packages, their workspace, the
+/// path-dependency requirements on them, and every lockfile entry for them.
 ///
 /// Each directory is a package or workspace; `cargo metadata` finds its
 /// members. Empty `packages` selects every member. A selected member that
-/// inherits `version.workspace = true` sets `[workspace.package] version`,
-/// which is refused while an unselected member also inherits it. Every input
-/// is validated before any file is written. Returns the files that changed.
+/// inherits `version.workspace = true` moves `[workspace.package] version`,
+/// which is refused while an unselected member also inherits it. Nothing is
+/// written: the caller applies the returned edits, which hold only files whose
+/// text changes.
 ///
 /// # Errors
-/// Returns an unstable version, an unknown or unversioned package, a shared
-/// version that would move unselected packages, or a Cargo or file failure.
-pub fn set_version(
+/// Returns an unstable version, an unknown, unversioned or ambiguously named
+/// package, a shared version that would move unselected packages, a lockfile
+/// the edit would make ambiguous, or a Cargo or file failure.
+pub fn plan_version(
     directories: &[PathBuf],
     version: &str,
     packages: &[String],
-) -> Result<Vec<PathBuf>> {
+) -> Result<Vec<FileEdit>> {
     let parsed = semver::Version::parse(version)?;
     ensure!(
         parsed.pre.is_empty() && parsed.build.is_empty(),
@@ -94,15 +102,37 @@ pub fn set_version(
         packages.iter().map(String::as_str).collect()
     };
 
+    // Released packages by directory (to match path dependencies) and by name
+    // (lockfiles identify path packages only by name and version).
+    let mut released_dirs = BTreeSet::new();
+    let mut released: BTreeMap<&str, &str> = BTreeMap::new();
+    for package in workspaces.values().flatten() {
+        if selected.contains(package.name.as_str()) {
+            ensure!(
+                released
+                    .insert(package.name.as_str(), package.version.as_str())
+                    .is_none(),
+                "two released packages are named {}; release them separately",
+                package.name
+            );
+            released_dirs.insert(dunce::canonicalize(
+                package
+                    .manifest_path
+                    .parent()
+                    .context("manifest has no directory")?,
+            )?);
+        }
+    }
+
     let mut files: BTreeMap<PathBuf, Document> = BTreeMap::new();
     for (root, members) in &workspaces {
-        let mut previous = BTreeMap::new();
+        let mut own = BTreeMap::new();
         let mut inherited_selected = false;
         let mut inherited_unselected = Vec::new();
         for member in members {
             let is_selected = selected.contains(member.name.as_str());
             if is_selected {
-                previous.insert(member.name.as_str(), member.version.as_str());
+                own.insert(member.name.as_str(), member.version.as_str());
             }
 
             let manifest = load(&mut files, &member.manifest_path)?;
@@ -162,28 +192,37 @@ pub fn set_version(
             .map(|member| member.manifest_path.clone())
             .chain([root.join("Cargo.toml")])
             .collect();
-        for manifest in manifests {
-            let manifest = load(&mut files, &manifest)?;
-            update_requirements(manifest.document.as_table_mut(), &selected, version);
+        for path in manifests {
+            let base = path
+                .parent()
+                .context("manifest has no directory")?
+                .to_path_buf();
+            let manifest = load(&mut files, &path)?;
+            update_requirements(
+                manifest.document.as_table_mut(),
+                &base,
+                &released_dirs,
+                version,
+            );
         }
 
         let lock_path = root.join("Cargo.lock");
         if lock_path.exists() {
             let lock = load(&mut files, &lock_path)?;
-            update_lock(&mut lock.document, &previous, version)?;
+            update_lock(&mut lock.document, &released, &own, version)
+                .with_context(|| format!("update {}", lock_path.display()))?;
         }
     }
 
-    let mut changed = Vec::new();
+    let mut edits = Vec::new();
     for (path, file) in files {
         let text = file.document.to_string();
         if text != file.original {
-            fs::write(&path, text)?;
-            changed.push(path);
+            edits.push(FileEdit { path, text });
         }
     }
 
-    Ok(changed)
+    Ok(edits)
 }
 
 fn load<'a>(files: &'a mut BTreeMap<PathBuf, Document>, path: &Path) -> Result<&'a mut Document> {
@@ -200,16 +239,27 @@ fn load<'a>(files: &'a mut BTreeMap<PathBuf, Document>, path: &Path) -> Result<&
     }
 }
 
-/// Replace a string value in place, keeping its surrounding formatting.
+/// Replace a string value in place, keeping its formatting; an equal value is
+/// left untouched so quoting style never changes on a no-op release.
 fn replace_string(target: &mut Value, text: &str) {
+    if target.as_str() == Some(text) {
+        return;
+    }
+
     let decor = target.decor().clone();
     *target = text.into();
     *target.decor_mut() = decor;
 }
 
-/// Move path-dependency version requirements on selected packages, in every
-/// dependency kind, platform-specific section, and `[workspace.dependencies]`.
-fn update_requirements(table: &mut dyn TableLike, selected: &BTreeSet<&str>, version: &str) {
+/// Move `version` requirements of path dependencies that resolve to a released
+/// package directory, in every dependency kind, platform-specific section, and
+/// `[workspace.dependencies]`. `base` is the directory of the manifest.
+fn update_requirements(
+    table: &mut dyn TableLike,
+    base: &Path,
+    released_dirs: &BTreeSet<PathBuf>,
+    version: &str,
+) {
     for (key, item) in table.iter_mut() {
         let Some(section) = item.as_table_like_mut() else {
             continue;
@@ -217,17 +267,17 @@ fn update_requirements(table: &mut dyn TableLike, selected: &BTreeSet<&str>, ver
 
         match key.get() {
             "dependencies" | "dev-dependencies" | "build-dependencies" => {
-                for (name, dependency) in section.iter_mut() {
+                for (_, dependency) in section.iter_mut() {
                     let Some(dependency) = dependency.as_table_like_mut() else {
                         continue;
                     };
 
-                    let package = dependency
-                        .get("package")
-                        .and_then(Item::as_str)
-                        .unwrap_or(name.get())
-                        .to_owned();
-                    if !selected.contains(package.as_str()) || !dependency.contains_key("path") {
+                    let Some(path) = dependency.get("path").and_then(Item::as_str) else {
+                        continue;
+                    };
+
+                    let resolved = dunce::canonicalize(base.join(path));
+                    if !resolved.is_ok_and(|resolved| released_dirs.contains(&resolved)) {
                         continue;
                     }
 
@@ -238,11 +288,11 @@ fn update_requirements(table: &mut dyn TableLike, selected: &BTreeSet<&str>, ver
                     }
                 }
             }
-            "workspace" => update_requirements(section, selected, version),
+            "workspace" => update_requirements(section, base, released_dirs, version),
             "target" => {
                 for (_, platform) in section.iter_mut() {
                     if let Some(platform) = platform.as_table_like_mut() {
-                        update_requirements(platform, selected, version);
+                        update_requirements(platform, base, released_dirs, version);
                     }
                 }
             }
@@ -251,11 +301,16 @@ fn update_requirements(table: &mut dyn TableLike, selected: &BTreeSet<&str>, ver
     }
 }
 
-/// Move each selected workspace package's lockfile entry and the dependency
-/// references to it. Workspace packages are the entries without a `source`.
+/// Move lockfile entries for released path packages and the references to them.
+///
+/// Path packages are the entries without a `source`; references to them never
+/// carry a source suffix, so qualified references to registry or Git packages
+/// are left alone. `own` lists this workspace's released members, which must
+/// each be present; other released packages are updated wherever they appear.
 fn update_lock(
     lock: &mut DocumentMut,
-    previous: &BTreeMap<&str, &str>,
+    released: &BTreeMap<&str, &str>,
+    own: &BTreeMap<&str, &str>,
     version: &str,
 ) -> Result<()> {
     let Some(entries) = lock
@@ -266,12 +321,20 @@ fn update_lock(
     };
 
     let mut found = BTreeSet::new();
+    let mut sourced = BTreeSet::new();
     for entry in entries.iter_mut() {
-        let name = entry.get("name").and_then(Item::as_str).map(str::to_owned);
-        let local = !entry.contains_key("source");
-        if let Some(name) = name
-            && local
-            && let Some(old) = previous.get(name.as_str())
+        let name = entry
+            .get("name")
+            .and_then(Item::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        if entry.contains_key("source") {
+            let declared = entry
+                .get("version")
+                .and_then(Item::as_str)
+                .unwrap_or_default();
+            sourced.insert(format!("{name} {declared}"));
+        } else if let Some(old) = released.get(name.as_str())
             && let Some(Item::Value(declared)) = entry.get_mut("version")
             && declared.as_str() == Some(old)
         {
@@ -282,35 +345,38 @@ fn update_lock(
             replace_string(declared, version);
         }
 
-        let Some(dependencies) = entry.get_mut("dependencies").and_then(Item::as_array_mut) else {
+        let Some(references) = entry.get_mut("dependencies").and_then(Item::as_array_mut) else {
             continue;
         };
 
-        for reference in dependencies.iter_mut() {
+        for reference in references.iter_mut() {
             let Some(text) = reference.as_str() else {
                 continue;
             };
 
-            let mut parts = text.splitn(3, ' ');
-            let (Some(name), Some(old)) = (parts.next(), parts.next()) else {
-                continue;
-            };
-
-            if previous.get(name) == Some(&old) {
-                let rest = parts
-                    .next()
-                    .map(|rest| format!(" {rest}"))
-                    .unwrap_or_default();
-                let updated = format!("{name} {version}{rest}");
+            let parts: Vec<&str> = text.split(' ').collect();
+            if let [name, old] = parts[..]
+                && released.get(name) == Some(&old)
+            {
+                let updated = format!("{name} {version}");
                 replace_string(reference, &updated);
             }
         }
     }
 
-    for (name, old) in previous {
+    for (name, old) in own {
         ensure!(
             found.contains(*name),
             "Cargo.lock has no workspace entry for {name} {old}"
+        );
+    }
+
+    // A path package moved onto a version that a registry or Git package of
+    // the same name already has would need source-qualified references.
+    for name in &found {
+        ensure!(
+            !sourced.contains(&format!("{name} {version}")),
+            "Cargo.lock already has another {name} {version}; Cargo must re-resolve this lockfile"
         );
     }
 
@@ -327,18 +393,59 @@ fn list(variable: &str) -> Vec<String> {
         .collect()
 }
 
+/// Authenticate a git network command with GH_TOKEN for this push only.
+///
+/// The helper reads GH_TOKEN when git asks, so the token never appears in
+/// arguments, the remote URL, or persisted configuration. Inherited helpers
+/// and `extraheader` credentials (actions/checkout persists one for the
+/// workflow token by default) are reset so the App token is the identity used.
+fn with_token<'a>(command: &'a mut Command, server: &str) -> &'a mut Command {
+    command
+        .env("GIT_CONFIG_COUNT", "4")
+        .env("GIT_CONFIG_KEY_0", "credential.helper")
+        .env("GIT_CONFIG_VALUE_0", "")
+        .env("GIT_CONFIG_KEY_1", "credential.helper")
+        .env(
+            "GIT_CONFIG_VALUE_1",
+            "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$GH_TOKEN\"; }; f",
+        )
+        .env("GIT_CONFIG_KEY_2", "http.extraheader")
+        .env("GIT_CONFIG_VALUE_2", "")
+        .env("GIT_CONFIG_KEY_3", format!("http.{server}/.extraheader"))
+        .env("GIT_CONFIG_VALUE_3", "")
+}
+
 /// Commit a Cargo release version to the release branch and report the commit to build.
 ///
-/// One commit carries every changed manifest and lockfile, marked `[skip ci]`
-/// so its push does not start another release run. The push is a fast-forward
-/// only: a release branch that moved since checkout rejects it instead of
-/// being overwritten. The caller configures the commit identity (github-app-auth
-/// `configure-git`) and supplies a token allowed to bypass the branch's rulesets.
+/// Every input, the checkout, and the planned edits are validated before any
+/// file is written. The checkout must be exactly the release branch's remote
+/// tip, so the bypass push can carry nothing but the release commit and a
+/// retry after a failed push cannot report an unpublished commit. One commit
+/// carries every changed tracked manifest and lockfile, marked `[skip ci]` so
+/// its push does not start another release run; files to edit must have no
+/// uncommitted changes. The push is a fast-forward only. The caller configures
+/// the commit identity (github-app-auth `configure-git`) and supplies a token
+/// allowed to bypass the branch's rulesets.
 ///
 /// # Errors
-/// Returns invalid inputs, version-file failures, or a rejected commit or push.
+/// Returns invalid inputs, a checkout that is not the branch tip, dirty release
+/// files, version-planning failures, or a rejected commit or push.
 pub fn commit() -> Result<()> {
     let version = env::var("VERSION").context("VERSION is required")?;
+    let packages = list("PACKAGES");
+    let branch = env::var("RELEASE_BRANCH")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "main".into());
+    let server = env::var("GITHUB_SERVER_URL").unwrap_or_else(|_| "https://github.com".into());
+    let repository = env::var("GITHUB_REPOSITORY").context("GITHUB_REPOSITORY is required")?;
+    github::repository(&repository)?;
+    ensure!(
+        env::var("GH_TOKEN").is_ok_and(|token| !token.is_empty()),
+        "GH_TOKEN is required to push the release commit"
+    );
+    let remote = format!("{server}/{repository}.git");
+
     let mut directories = Vec::new();
     for directory in list("DIRECTORIES") {
         directories.push(
@@ -351,19 +458,23 @@ pub fn commit() -> Result<()> {
         directories.push(dunce::canonicalize(".")?);
     }
 
-    let packages = list("PACKAGES");
-    let branch = env::var("RELEASE_BRANCH")
-        .ok()
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "main".into());
-    let top = PathBuf::from(
+    let top = dunce::canonicalize(
         command::capture(
             Command::new("git")
                 .current_dir(&directories[0])
                 .args(["rev-parse", "--show-toplevel"]),
         )?
         .trim(),
-    );
+    )?;
+    for directory in &directories {
+        ensure!(
+            directory.starts_with(&top),
+            "Cargo directory {} is outside the repository at {}",
+            directory.display(),
+            top.display()
+        );
+    }
+
     command::run(
         Command::new("git")
             .current_dir(&top)
@@ -372,20 +483,66 @@ pub fn commit() -> Result<()> {
     )
     .context("release-branch must be a valid branch name")?;
 
-    let changed = set_version(&directories, &version, &packages)?;
+    let head = command::capture(
+        Command::new("git")
+            .current_dir(&top)
+            .args(["rev-parse", "HEAD"]),
+    )?;
+    let head = head.trim();
+    let listing = command::capture(
+        with_token(&mut Command::new("git"), &server)
+            .current_dir(&top)
+            .args(["ls-remote", "--heads", &remote])
+            .arg(format!("refs/heads/{branch}")),
+    )?;
+    let tip = listing.split_whitespace().next().unwrap_or_default();
+    ensure!(
+        tip == head,
+        "checkout {head} is not the tip of {branch} ({}); re-run from the current branch",
+        if tip.is_empty() { "missing" } else { tip }
+    );
+
+    let edits = plan_version(&directories, &version, &packages)?;
+    for edit in &edits {
+        ensure!(
+            edit.path.starts_with(&top),
+            "{} is outside the repository at {}",
+            edit.path.display(),
+            top.display()
+        );
+    }
+
     // An untracked lockfile (common for libraries) stays a working-copy edit.
-    // An empty pathspec would list every tracked file, so it is never queried.
-    let tracked = if changed.is_empty() {
+    // An empty pathspec would match every file, so it is never queried.
+    let paths: Vec<&Path> = edits.iter().map(|edit| edit.path.as_path()).collect();
+    let tracked = if paths.is_empty() {
         String::new()
     } else {
         command::capture(
             Command::new("git")
                 .current_dir(&top)
                 .args(["ls-files", "--"])
-                .args(&changed),
+                .args(&paths),
         )?
     };
     let tracked: Vec<&str> = tracked.lines().collect();
+    if !tracked.is_empty() {
+        let dirty = command::capture(
+            Command::new("git")
+                .current_dir(&top)
+                .args(["status", "--porcelain", "--"])
+                .args(&tracked),
+        )?;
+        ensure!(
+            dirty.trim().is_empty(),
+            "release files have uncommitted changes that would ride along:\n{dirty}"
+        );
+    }
+
+    for edit in &edits {
+        fs::write(&edit.path, &edit.text)?;
+    }
+
     if !tracked.is_empty() {
         command::run(
             Command::new("git")
@@ -399,29 +556,10 @@ pub fn commit() -> Result<()> {
                 ])
                 .args(&tracked),
         )?;
-
-        // The helper reads GH_TOKEN when git asks, so the token never appears
-        // in arguments, the remote URL, or persisted configuration.
-        let server = env::var("GITHUB_SERVER_URL").unwrap_or_else(|_| "https://github.com".into());
-        let repository = env::var("GITHUB_REPOSITORY").context("GITHUB_REPOSITORY is required")?;
-        github::repository(&repository)?;
-        ensure!(
-            env::var("GH_TOKEN").is_ok_and(|token| !token.is_empty()),
-            "GH_TOKEN is required to push the release commit"
-        );
         command::run(
-            Command::new("git")
+            with_token(&mut Command::new("git"), &server)
                 .current_dir(&top)
-                .env("GIT_CONFIG_COUNT", "2")
-                .env("GIT_CONFIG_KEY_0", "credential.helper")
-                .env("GIT_CONFIG_VALUE_0", "")
-                .env("GIT_CONFIG_KEY_1", "credential.helper")
-                .env(
-                    "GIT_CONFIG_VALUE_1",
-                    "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$GH_TOKEN\"; }; f",
-                )
-                .args(["push", "--quiet"])
-                .arg(format!("{server}/{repository}.git"))
+                .args(["push", "--quiet", &remote])
                 .arg(format!("HEAD:refs/heads/{branch}")),
         )?;
     }

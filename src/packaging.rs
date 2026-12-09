@@ -130,7 +130,10 @@ pub fn package(target: &str, binary: &Path, output: &Path) -> Result<()> {
 /// # Errors
 /// Rejects non-stable versions or malformed package metadata.
 pub fn prepare_version(root: &Path, version: &str) -> Result<()> {
-    cargo_version::set_version(&[root.to_path_buf()], version, &[])?;
+    for edit in cargo_version::plan_version(&[root.to_path_buf()], version, &[])? {
+        fs::write(edit.path, edit.text)?;
+    }
+
     fs::write(root.join("runtime-version"), format!("{version}\n"))?;
     Ok(())
 }

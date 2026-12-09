@@ -317,16 +317,20 @@ members with their own version get it directly; members inheriting
 an unselected member also inherits it. Path-dependency `version` requirements on
 selected packages and their `Cargo.lock` entries move with them; registry
 dependencies are untouched even when their version string matches. Formatting
-and comments are preserved, and every input is validated before any write.
-All changed tracked files land in one `chore(release): <version> [skip ci]`
-commit pushed to `release-branch` (default `main`), and `commit` is output for
-the build and tag. Already-matching versions output `HEAD` without committing.
-The push is a fast-forward, so a branch that moved since checkout rejects it
-instead of being overwritten; re-run from the current branch. The `token` must
+and comments are preserved; a lockfile edit that would need Cargo to
+re-resolve (moving onto a version a registry or Git package of the same name
+already has) is refused. Every input is validated before any write. The
+checkout must be exactly the remote tip of `release-branch` (default `main`),
+so the push carries nothing but the release commit; a moved branch or a retry
+after a failed push is refused, so re-run from the current branch. Release
+files with uncommitted changes are refused rather than committed. All changed
+tracked files land in one `chore(release): <version> [skip ci]` commit, pushed
+as a fast-forward, and `commit` is output for the build and tag.
+Already-matching versions output `HEAD` without committing. The `token` must
 bypass the branch's rulesets: mint it with `github-app-auth` (`configure-git:
 true` sets the commit identity) from an App listed as an always-bypass actor on
 those rulesets. The token reaches git only through a credential helper, never
-arguments or config. The runner needs `cargo`; no registry access is required.
+arguments or config; persisted checkout credentials are ignored for the push. The runner needs `cargo`; no registry access is required.
 
 GHCR publication uses `docker-publish-core` directly: set `image` to
 `ghcr.io/<owner>/<image>`, `registry: ghcr.io`, `registry-username` to the actor and

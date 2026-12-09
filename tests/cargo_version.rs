@@ -3,8 +3,21 @@
 use std::fs;
 use std::path::PathBuf;
 
-use personal_ci::cargo_version::set_version;
+use personal_ci::cargo_version::plan_version;
 use tempfile::TempDir;
+
+fn set_version(
+    directories: &[PathBuf],
+    version: &str,
+    packages: &[String],
+) -> anyhow::Result<Vec<PathBuf>> {
+    let edits = plan_version(directories, version, packages)?;
+    for edit in &edits {
+        fs::write(&edit.path, &edit.text).unwrap();
+    }
+
+    Ok(edits.into_iter().map(|edit| edit.path).collect())
+}
 
 fn layout(files: &[(&str, &str)]) -> TempDir {
     let directory = tempfile::tempdir().unwrap();
@@ -218,5 +231,121 @@ fn unversioned_selected_package_is_rejected() {
     assert_eq!(
         read(&directory, "Cargo.toml"),
         "[package]\nname = \"bare\"\n"
+    );
+}
+
+const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
+fn renamed_registry_workspace(registry_version: &str) -> TempDir {
+    layout(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"foo\", \"bar\"]\n"),
+        (
+            "foo/Cargo.toml",
+            "[package]\nname = \"foo\"\nversion = \"1.0.0\"\n",
+        ),
+        ("foo/src/lib.rs", ""),
+        (
+            "bar/Cargo.toml",
+            "[package]\nname = \"bar\"\nversion = \"5.0.0\"\n\n[dependencies]\nfoo = { path = \"../foo\", version = \"1.0.0\" }\nupstream = { package = \"foo\", version = \"1.0.0\" }\n",
+        ),
+        ("bar/src/lib.rs", ""),
+        (
+            "Cargo.lock",
+            &format!(
+                "version = 4\n\n[[package]]\nname = \"bar\"\nversion = \"5.0.0\"\ndependencies = [\n \"foo 1.0.0\",\n \"foo {registry_version} ({REGISTRY})\",\n]\n\n[[package]]\nname = \"foo\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"foo\"\nversion = \"{registry_version}\"\nsource = \"{REGISTRY}\"\n"
+            ),
+        ),
+    ])
+}
+
+#[test]
+fn source_qualified_lock_references_and_registry_requirements_stay_put() {
+    let directory = renamed_registry_workspace("1.0.0");
+    set_version(&root(&directory), "1.5.0", &["foo".into()]).unwrap();
+    let lock = read(&directory, "Cargo.lock");
+    assert!(lock.contains(" \"foo 1.5.0\",\n"));
+    assert!(lock.contains(&format!(" \"foo 1.0.0 ({REGISTRY})\",\n")));
+    assert!(lock.contains(&format!(
+        "name = \"foo\"\nversion = \"1.0.0\"\nsource = \"{REGISTRY}\""
+    )));
+    assert!(lock.contains("name = \"foo\"\nversion = \"1.5.0\"\n\n"));
+    let manifest = read(&directory, "bar/Cargo.toml");
+    assert!(manifest.contains("foo = { path = \"../foo\", version = \"1.5.0\" }"));
+    assert!(manifest.contains("upstream = { package = \"foo\", version = \"1.0.0\" }"));
+}
+
+#[test]
+fn moving_onto_an_existing_registry_version_is_refused() {
+    let directory = renamed_registry_workspace("2.0.0");
+    let before = read(&directory, "Cargo.lock");
+    let error = set_version(&root(&directory), "2.0.0", &["foo".into()]).unwrap_err();
+    assert!(format!("{error:#}").contains("already has another foo 2.0.0"));
+    assert_eq!(read(&directory, "Cargo.lock"), before);
+    assert!(read(&directory, "foo/Cargo.toml").contains("version = \"1.0.0\""));
+}
+
+fn sibling_projects() -> TempDir {
+    layout(&[
+        (
+            "lib/Cargo.toml",
+            "[package]\nname = \"lib\"\nversion = \"1.0.0\"\n",
+        ),
+        ("lib/src/lib.rs", ""),
+        (
+            "lib/Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"lib\"\nversion = \"1.0.0\"\n",
+        ),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\nlib = { path = \"../lib\", version = \"1.0.0\" }\n",
+        ),
+        ("app/src/main.rs", "fn main() {}\n"),
+        (
+            "app/Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"1.0.0\"\ndependencies = [\n \"lib\",\n]\n\n[[package]]\nname = \"lib\"\nversion = \"1.0.0\"\n",
+        ),
+    ])
+}
+
+#[test]
+fn separate_projects_update_each_others_lockfiles_only_when_released() {
+    let directory = sibling_projects();
+    let directories = [directory.path().join("app"), directory.path().join("lib")];
+    set_version(&directories, "2.0.0", &[]).unwrap();
+    let lock = read(&directory, "app/Cargo.lock");
+    assert!(lock.contains("name = \"app\"\nversion = \"2.0.0\""));
+    assert!(lock.contains("name = \"lib\"\nversion = \"2.0.0\""));
+    assert!(read(&directory, "app/Cargo.toml").contains("version = \"2.0.0\" }"));
+    assert!(read(&directory, "lib/Cargo.lock").contains("version = \"2.0.0\""));
+
+    let directory = sibling_projects();
+    let directories = [directory.path().join("app"), directory.path().join("lib")];
+    set_version(&directories, "2.0.0", &["app".into()]).unwrap();
+    let lock = read(&directory, "app/Cargo.lock");
+    assert!(lock.contains("name = \"app\"\nversion = \"2.0.0\""));
+    assert!(lock.contains("name = \"lib\"\nversion = \"1.0.0\""));
+    assert!(
+        read(&directory, "app/Cargo.toml")
+            .contains("lib = { path = \"../lib\", version = \"1.0.0\" }")
+    );
+}
+
+#[test]
+fn matching_versions_plan_no_edits_whatever_their_quoting() {
+    let directory = layout(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = 'quoted'\nversion = '1.2.3'\n",
+        ),
+        ("src/lib.rs", ""),
+        (
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"quoted\"\nversion = \"1.2.3\"\n",
+        ),
+    ]);
+    assert!(
+        plan_version(&root(&directory), "1.2.3", &[])
+            .unwrap()
+            .is_empty()
     );
 }
