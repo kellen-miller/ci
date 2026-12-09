@@ -194,6 +194,7 @@ and `kubernetes-version` when reproducibility is required.
 | `terraform-plan-comment` | Create or update an environment/directory-specific PR plan comment |
 | `clean-generated-output-dir` | Delete marked generated files inside an explicit workspace subtree |
 | `release` | Conventional Commit releases, optional path scoping and initial version |
+| `commit-release-version` | Push a `[skip ci]` Cargo version commit to the release branch for the build |
 | `stale-branch-cleanup` | Explicit repository targets, warning period and dry-run default |
 
 Use composite actions directly when combining checks in one job. Each action
@@ -306,6 +307,18 @@ CommonJS/ESM config without replacing consumer files. `extra-plugins` accepts
 public `package@version` specs. Shared tooling uses a committed public npm lockfile.
 Use an App/PAT token if release events need to trigger downstream workflows;
 GitHub's built-in token has event-trigger restrictions.
+
+`commit-release-version` keeps a Cargo package's checked-in version in step with
+its releases. Give it the `release` action's dry-run `version`; it writes that
+version into `Cargo.toml` and the package's `Cargo.lock` entry, commits only those
+files as `chore(release): <version> [skip ci]`, pushes to `release-branch`
+(default `main`), and outputs `commit`. Build, tag and publish from that commit.
+A version that already matches outputs `HEAD` without committing. The push is a
+fast-forward, so a branch that moved since checkout rejects it instead of being
+overwritten; re-run from the current branch. The `token` must bypass the branch's
+rulesets: mint it with `github-app-auth` (`configure-git: true` sets the commit
+identity) from an App listed as an always-bypass actor on those rulesets. The
+token reaches git only through a credential helper, never arguments or config.
 
 GHCR publication uses `docker-publish-core` directly: set `image` to
 `ghcr.io/<owner>/<image>`, `registry: ghcr.io`, `registry-username` to the actor and

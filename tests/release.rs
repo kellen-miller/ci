@@ -650,3 +650,116 @@ fn scoped_release_preserves_large_node_commit_objects_for_writer_plugins() {
     );
     assert!(repository.remote_tags().is_empty());
 }
+
+fn commit_release_version(
+    repository: &Repository,
+    server: &Path,
+    inputs: &[(&str, &str)],
+) -> (Output, String) {
+    let output_file = repository.temporary.path().join("commit-output");
+    fs::write(&output_file, "").unwrap();
+    let output = Command::new(BINARY)
+        .arg("commit-release-version")
+        .current_dir(&repository.root)
+        .env("WORKING_DIRECTORY", &repository.root)
+        .env("GITHUB_OUTPUT", &output_file)
+        .env("GITHUB_SERVER_URL", format!("file://{}", server.display()))
+        .env("GITHUB_REPOSITORY", "example/project")
+        .env("GH_TOKEN", "fixture-token")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .envs(inputs.iter().copied())
+        .output()
+        .unwrap();
+    (output, fs::read_to_string(output_file).unwrap())
+}
+
+#[test]
+fn commit_release_version_pushes_only_cargo_files_once_and_never_overwrites_main() {
+    let repository = Repository::new();
+    let server = repository.temporary.path().join("server");
+    let remote = server.join("example/project.git");
+    successful(
+        &Command::new("git")
+            .args(["init", "--bare", "--quiet", "--initial-branch=main"])
+            .arg(&remote)
+            .output()
+            .unwrap(),
+    );
+    repository.git(&[
+        "remote",
+        "set-url",
+        "origin",
+        &format!("file://{}", remote.display()),
+    ]);
+    fs::write(
+        repository.root.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"tool\"\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+    repository.commit(
+        "Cargo.toml",
+        "[package]\nname = \"tool\"\nversion = \"1.0.0\"\n",
+        "feat: initial",
+    );
+    repository.git(&["add", "Cargo.lock"]);
+    repository.git(&["commit", "--quiet", "-m", "chore: lock"]);
+    repository.push();
+    let base = repository.git(&["rev-parse", "HEAD"]);
+    fs::write(repository.root.join("unrelated.txt"), "dirty\n").unwrap();
+    repository.git(&["add", "unrelated.txt"]);
+
+    for (key, value) in [("VERSION", "1.0.0-rc.1"), ("RELEASE_BRANCH", "bad..name")] {
+        let inputs = [("VERSION", "1.1.0"), (key, value)];
+        let (output, _) = commit_release_version(&repository, &server, &inputs);
+        assert!(!output.status.success(), "{key}={value} was accepted");
+    }
+
+    assert_eq!(repository.git(&["rev-parse", "HEAD"]), base);
+    repository.git(&["checkout", "--quiet", "--", "Cargo.toml", "Cargo.lock"]);
+
+    let (output, outputs) = commit_release_version(&repository, &server, &[("VERSION", "1.1.0")]);
+    successful(&output);
+    let commit = repository.git(&["rev-parse", "HEAD"]);
+    assert_eq!(outputs, format!("commit={commit}\n"));
+    assert_eq!(repository.git(&["rev-parse", "HEAD^"]), base);
+    assert_eq!(
+        repository.git(&["log", "-1", "--format=%s"]),
+        "chore(release): 1.1.0 [skip ci]"
+    );
+    assert_eq!(
+        repository.git(&["show", "--name-only", "--format=", "HEAD"]),
+        "Cargo.lock\nCargo.toml"
+    );
+    let pushed = Command::new("git")
+        .arg("--git-dir")
+        .arg(&remote)
+        .args(["rev-parse", "refs/heads/main"])
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8(pushed.stdout).unwrap().trim(), commit);
+    assert!(
+        fs::read_to_string(repository.root.join("Cargo.lock"))
+            .unwrap()
+            .contains("name = \"tool\"\nversion = \"1.1.0\"")
+    );
+
+    let (output, outputs) = commit_release_version(&repository, &server, &[("VERSION", "1.1.0")]);
+    successful(&output);
+    assert_eq!(outputs, format!("commit={commit}\n"));
+    assert_eq!(repository.git(&["rev-parse", "HEAD"]), commit);
+
+    repository.git(&["reset", "--quiet", "--hard", &base]);
+    let (output, _) = commit_release_version(&repository, &server, &[("VERSION", "1.2.0")]);
+    assert!(!output.status.success(), "{}", combined(&output));
+    let remote_main = Command::new("git")
+        .arg("--git-dir")
+        .arg(&remote)
+        .args(["rev-parse", "refs/heads/main"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(remote_main.stdout).unwrap().trim(),
+        commit
+    );
+}

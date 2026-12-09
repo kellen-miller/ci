@@ -83,6 +83,7 @@ enum Operation {
     ConfigureBot,
     StaleBranchCleanup,
     Release,
+    CommitReleaseVersion,
     #[command(hide = true)]
     ReleaseFilter,
 }
@@ -149,6 +150,7 @@ fn execute(operation: Operation) -> Result<()> {
         Operation::ConfigureBot => github::run("configure-bot"),
         Operation::StaleBranchCleanup => branches::run(),
         Operation::Release => release::run(),
+        Operation::CommitReleaseVersion => release::commit_version(),
         Operation::ReleaseFilter => release::filter_commits(),
     }
 }
