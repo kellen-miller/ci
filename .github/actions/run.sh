@@ -18,7 +18,6 @@ version="$(tr -d '\r\n' < "$root/runtime-version")"
 case "${RUNNER_OS:-$(uname -s)}/${RUNNER_ARCH:-$(uname -m)}" in
   Linux/X64|Linux/x86_64) target=x86_64-unknown-linux-musl ;;
   Linux/ARM64|Linux/aarch64) target=aarch64-unknown-linux-musl ;;
-  macOS/X64|Darwin/x86_64) target=x86_64-apple-darwin ;;
   macOS/ARM64|Darwin/arm64) target=aarch64-apple-darwin ;;
   Windows/X64|MINGW*/x86_64) target=x86_64-pc-windows-msvc ;;
   *) echo 'Unsupported CI runtime platform' >&2; exit 1 ;;

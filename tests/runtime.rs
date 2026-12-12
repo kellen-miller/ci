@@ -396,7 +396,6 @@ fn runtime_platform() -> (&'static str, &'static str, &'static str) {
     match (env::consts::OS, env::consts::ARCH) {
         ("linux", "x86_64") => ("Linux", "X64", "x86_64-unknown-linux-musl"),
         ("linux", "aarch64") => ("Linux", "ARM64", "aarch64-unknown-linux-musl"),
-        ("macos", "x86_64") => ("macOS", "X64", "x86_64-apple-darwin"),
         ("macos", "aarch64") => ("macOS", "ARM64", "aarch64-apple-darwin"),
         ("windows", "x86_64") => ("Windows", "X64", "x86_64-pc-windows-msvc"),
         (platform, architecture) => panic!("unsupported test host {platform}/{architecture}"),

@@ -518,7 +518,7 @@ invocations; `.github/actions/run.sh` bootstraps the executable.
 ## CI CLI binaries and action pins
 
 External actions download the fixed `v<version>` release selected by
-`runtime-version`. The loader selects Linux x64/arm64, macOS x64/arm64, or Windows
+`runtime-version`. The loader selects Linux x64/arm64, macOS arm64, or Windows
 x64; verifies SHA-256 against that release's checksum record; then extracts and
 executes the archive. The binary also checks its embedded Rust source identity
 against the action checkout and rejects a stale CLI binary before running operations.

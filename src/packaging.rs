@@ -18,7 +18,6 @@ pub fn verify_runtime(target: &str, assets: &Path) -> Result<()> {
     let (expected, runner_os, runner_arch) = match (std::env::consts::OS, std::env::consts::ARCH) {
         ("linux", "x86_64") => ("x86_64-unknown-linux-musl", "Linux", "X64"),
         ("linux", "aarch64") => ("aarch64-unknown-linux-musl", "Linux", "ARM64"),
-        ("macos", "x86_64") => ("x86_64-apple-darwin", "macOS", "X64"),
         ("macos", "aarch64") => ("aarch64-apple-darwin", "macOS", "ARM64"),
         ("windows", "x86_64") => ("x86_64-pc-windows-msvc", "Windows", "X64"),
         platform => anyhow::bail!("unsupported native runtime platform: {platform:?}"),
