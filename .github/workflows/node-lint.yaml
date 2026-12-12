@@ -15,7 +15,7 @@ on:
         type: string
         default: ''
       node-version:
-        description: Empty reads .node-version, .nvmrc or engines.node, then defaults to 24
+        description: Overrides mise config; empty uses mise config, else .node-version, .nvmrc, engines.node or 24
         type: string
         default: ''
       pnpm-version:
@@ -23,7 +23,7 @@ on:
         type: string
         default: ''
       bun-version:
-        description: Bun version; empty uses setup-bun's default
+        description: Overrides mise config; empty uses mise config, else the latest release
         type: string
         default: ''
       install-args:
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kellen-miller/ci/.github/actions/setup-node@03d4d45299226a09f2d9be3993c12b253a07802f
+      - uses: kellen-miller/ci/.github/actions/setup-node@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           working-directory: ${{ inputs.working-directory }}
           package-manager: ${{ inputs.package-manager }}
@@ -77,7 +77,7 @@ jobs:
           CHECK_SCRIPT: ${{ inputs.check-script }}
           FORMAT_SCRIPT: ${{ inputs.format-script }}
           LINT_SCRIPT: ${{ inputs.lint-script }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: node-checks
           working-directory: ${{ inputs.working-directory }}

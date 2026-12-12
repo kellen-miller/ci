@@ -15,15 +15,15 @@ name: Node.js tests
         type: string
         default: ''
       node-version:
-        description: Node.js version. Empty selects from .nvmrc, package.json engines, or setup-node's default.
+        description: Overrides mise config; empty uses mise config, else .node-version, .nvmrc, engines.node or 24.
         type: string
         default: ''
       pnpm-version:
-        description: pnpm version. Empty lets pnpm/action-setup read the packageManager field in package.json.
+        description: Overrides mise config; empty uses mise config, else the packageManager field.
         type: string
         default: ''
       bun-version:
-        description: bun version. Empty installs the latest.
+        description: Overrides mise config; empty uses mise config, else the latest release.
         type: string
         default: ''
       install-args:
@@ -73,7 +73,7 @@ jobs:
         with:
           persist-credentials: false
       - id: setup
-        uses: kellen-miller/ci/.github/actions/setup-node@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/setup-node@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           working-directory: ${{ inputs.working-directory }}
           package-manager: ${{ inputs.package-manager }}
@@ -83,7 +83,7 @@ jobs:
           install-args: ${{ inputs.install-args }}
       - name: Setup Playwright
         if: inputs.install-playwright
-        uses: kellen-miller/ci/.github/actions/playwright-setup@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/playwright-setup@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           working-directory: ${{ inputs.working-directory }}
           browsers: ${{ inputs.playwright-browsers }}
