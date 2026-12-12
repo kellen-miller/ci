@@ -52,7 +52,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Authenticate with Google Cloud
-        uses: kellen-miller/ci/.github/actions/gcp-gar-auth@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/gcp-gar-auth@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           project-id: ${{ inputs.project-id }}
           workload-identity-provider: ${{ secrets.WORKLOAD_IDENTITY_PROVIDER }}
@@ -89,7 +89,7 @@ jobs:
         env:
           CHART_PATH: ${{ inputs.chart-path }}
           CHART_VERSION: ${{ inputs.chart-version }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: helm-package
       - name: Push chart
@@ -97,6 +97,6 @@ jobs:
           REGION: ${{ inputs.repository-region }}
           PROJECT_ID: ${{ inputs.project-id }}
           REPO_NAME: ${{ inputs.repository-name }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: helm-push

@@ -11,9 +11,9 @@ on:
         type: string
         default: values-*.yaml
       helm-version:
-        description: Helm release
+        description: Overrides mise config; empty uses mise config, else 4.3.0.
         type: string
-        default: v4.3.0
+        default: ''
       validate-schemas:
         description: Run kubeconform on every rendered values variant
         type: boolean
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: kellen-miller/ci/.github/actions/helm-lint-charts@03d4d45299226a09f2d9be3993c12b253a07802f
+      - uses: kellen-miller/ci/.github/actions/helm-lint-charts@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           charts-root: ${{ inputs.charts-root }}
           values-file-pattern: ${{ inputs.values-file-pattern }}

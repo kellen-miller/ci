@@ -107,7 +107,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Authenticate with Google Cloud
-        uses: kellen-miller/ci/.github/actions/gcp-gar-auth@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/gcp-gar-auth@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           project-id: ${{ inputs.project-id }}
           workload-identity-provider: ${{ secrets.WORKLOAD_IDENTITY_PROVIDER }}

@@ -40,7 +40,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           CONFIG_FILE: ${{ inputs.config-file }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: renovate-changes
       # Renovate's runtime is independent of the caller's mise config.
@@ -59,6 +59,6 @@ jobs:
           CONFIG_FILE: ${{ inputs.config-file }}
           GLOBAL_CONFIG: ${{ inputs.global-config }}
           RENOVATE_VERSION: ${{ inputs.renovate-version }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: renovate-validate

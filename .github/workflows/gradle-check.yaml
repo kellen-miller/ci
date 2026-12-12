@@ -63,7 +63,7 @@ jobs:
       - name: Run Gradle wrapper tasks
         env:
           GRADLE_ARGUMENTS: ${{ inputs.arguments }}
-        uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
+        uses: kellen-miller/ci/.github/actions/run@e4e9dd3d975f0bc4bff3873045abbad3130b2668
         with:
           operation: gradle-check
           working-directory: ${{ inputs.working-directory }}
