@@ -50,17 +50,24 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+    # Release tooling pins its own Node, isolated from the caller's mise config.
+    - name: Install Node for release tooling
+      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      env:
+        MISE_NODE_VERSION: '26'
       with:
-        node-version: '26'
-        package-manager-cache: false
+        working_directory: ${{ runner.temp }}
+        install_args: node@26
     - name: Install release tooling
       shell: bash
+      env:
+        MISE_NODE_VERSION: '26'
       run: |
         npm ci --prefix "$GITHUB_ACTION_PATH/semantic-release" --ignore-scripts --no-audit --no-fund
     - id: release
       shell: bash
       env:
+        MISE_NODE_VERSION: '26'
         GITHUB_TOKEN: ${{ inputs.token }}
         GH_TOKEN: ${{ inputs.token }}
         WORKING_DIRECTORY: ${{ inputs.working-directory }}

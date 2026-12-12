@@ -15,11 +15,11 @@ on:
         type: string
         default: .
       java-version:
-        description: Java version used for validation.
+        description: Overrides mise config; empty uses mise config, else 21.
         type: string
-        default: '21'
+        default: ''
       distribution:
-        description: Java distribution supported by setup-java.
+        description: mise Java vendor (temurin, zulu, corretto, ...) for java-version and the default.
         type: string
         default: temurin
       arguments:
@@ -36,10 +36,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@dd06d9cba3e5552c54d9f8ea23572deb30010f7c
+      - id: java-version
+        name: Select Java version
+        shell: bash
+        env:
+          JAVA_VERSION: ${{ inputs.java-version }}
+          DISTRIBUTION: ${{ inputs.distribution }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mise/conf.d"
+          printf '[tools]\njava = "%s-21"\n' "$DISTRIBUTION" > "$RUNNER_TEMP/mise/conf.d/java.toml"
+          echo "MISE_CONFIG_DIR=$RUNNER_TEMP/mise" >> "$GITHUB_ENV"
+          if [[ -n "$JAVA_VERSION" ]]; then
+            echo "MISE_JAVA_VERSION=$DISTRIBUTION-$JAVA_VERSION" >> "$GITHUB_ENV"
+            echo "install-args=java@$DISTRIBUTION-$JAVA_VERSION" >> "$GITHUB_OUTPUT"
+          else
+            echo "install-args=java" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Java
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          distribution: ${{ inputs.distribution }}
-          java-version: ${{ inputs.java-version }}
+          working_directory: ${{ inputs.working-directory }}
+          install_args: ${{ steps.java-version.outputs.install-args }}
       - uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb
         with:
           cache-provider: basic

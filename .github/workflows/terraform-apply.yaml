@@ -16,11 +16,10 @@ name: Terraform apply
         required: true
         type: string
       terraform-version:
-        description: Terraform version. Set to a specific version (e.g. 1.9.8) to pin; defaults to the latest stable
-          release.
+        description: Overrides mise config; empty uses mise config, else the latest release.
         required: false
         type: string
-        default: latest
+        default: ''
       environment:
         description: Optional GitHub environment that gates infrastructure access
         type: string
@@ -47,10 +46,26 @@ jobs:
           project_id: ${{ inputs.project-id }}
           workload_identity_provider: ${{ secrets.WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e
+      - id: terraform-version
+        name: Select Terraform version
+        shell: bash
+        env:
+          TERRAFORM_VERSION: ${{ inputs.terraform-version }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/mise/conf.d"
+          printf '[tools]\nterraform = "latest"\n' > "$RUNNER_TEMP/mise/conf.d/terraform.toml"
+          echo "MISE_CONFIG_DIR=$RUNNER_TEMP/mise" >> "$GITHUB_ENV"
+          if [[ -n "$TERRAFORM_VERSION" ]]; then
+            echo "MISE_TERRAFORM_VERSION=${TERRAFORM_VERSION#v}" >> "$GITHUB_ENV"
+            echo "install-args=terraform@${TERRAFORM_VERSION#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "install-args=terraform" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Terraform
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          terraform_version: ${{ inputs.terraform-version }}
+          working_directory: ${{ inputs.working-directory }}
+          install_args: ${{ steps.terraform-version.outputs.install-args }}
       - name: Terraform init
         working-directory: ${{ inputs.working-directory }}
         run: terraform init

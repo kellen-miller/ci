@@ -27,14 +27,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-tags: 'true'
-      - name: Setup uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d
+      - name: Default Python tool versions
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/mise/conf.d"
+          printf '[tools]\npython = "latest"\nuv = "latest"\n' > "$RUNNER_TEMP/mise/conf.d/python.toml"
+          echo "MISE_CONFIG_DIR=$RUNNER_TEMP/mise" >> "$GITHUB_ENV"
+      - name: Install Python and uv
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          enable-cache: false
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
-        with:
-          python-version-file: ${{ inputs.working-directory }}/pyproject.toml
+          working_directory: ${{ inputs.working-directory }}
+          install_args: python uv
       - name: Build Python package
         run: uv build
         working-directory: ${{ inputs.working-directory }}

@@ -43,13 +43,19 @@ jobs:
         uses: kellen-miller/ci/.github/actions/run@03d4d45299226a09f2d9be3993c12b253a07802f
         with:
           operation: renovate-changes
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      # Renovate's runtime is independent of the caller's mise config.
+      - name: Install Node for Renovate
         if: steps.changes.outputs.validate == 'true'
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        env:
+          MISE_NODE_VERSION: ${{ inputs.node-version }}
         with:
-          node-version: ${{ inputs.node-version }}
+          working_directory: ${{ runner.temp }}
+          install_args: node@${{ inputs.node-version }}
       - name: Validate Renovate config
         if: steps.changes.outputs.validate == 'true'
         env:
+          MISE_NODE_VERSION: ${{ inputs.node-version }}
           CONFIG_FILE: ${{ inputs.config-file }}
           GLOBAL_CONFIG: ${{ inputs.global-config }}
           RENOVATE_VERSION: ${{ inputs.renovate-version }}

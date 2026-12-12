@@ -19,13 +19,10 @@ jobs:
           fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
         with:
-          toolchain: stable
-          components: rustfmt,clippy
           rustflags: ''
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
-          node-version: '26'
-          package-manager-cache: false
+          install_args: node
       - name: Build current CI implementation
         run: cargo build --locked
       - name: Install semantic-release dependencies

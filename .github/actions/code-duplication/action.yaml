@@ -19,15 +19,20 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+    # The config script pins its own Node, isolated from the caller's mise config.
+    - name: Install Node for duplication config
+      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      env:
+        MISE_NODE_VERSION: '26'
       with:
-        node-version: '26'
-        package-manager-cache: false
+        working_directory: ${{ runner.temp }}
+        install_args: node@26
     - name: Resolve duplication configuration
       id: config
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
+        MISE_NODE_VERSION: '26'
         CPD_CONFIG: ${{ inputs.config }}
         CPD_REPORTERS: ${{ inputs.reporters }}
       run: node "$GITHUB_ACTION_PATH/config.mjs"
