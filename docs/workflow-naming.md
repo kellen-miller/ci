@@ -53,6 +53,8 @@ startup/tool setup in exchange for independently visible verification results.
 Renamed internal job IDs have their `needs` and output references updated.
 The only new inputs are optional `check-name` strings; they affect job display only.
 No CLI release or internal action repinning is needed for these YAML-only changes.
+Moving tool setup to mise (see [tool versions](../README.md#tool-versions-with-mise))
+keeps every workflow, job and check name; only setup step names change.
 
 Consumers pinned to older commits keep their existing names. When upgrading, update
 caller names and `.github/ruleset-requirements.json` to the exact emitted check

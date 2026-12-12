@@ -106,6 +106,54 @@ when to upgrade. Third-party actions are SHA-pinned, but upstream Docker actions
 can still reference image tags internally; an action pin alone does not freeze
 every transitive dependency.
 
+## Tool versions with mise
+
+Workflows and actions install language runtimes and CLIs with
+[`jdx/mise-action`](https://github.com/jdx/mise-action), so the caller's
+`mise.toml` (or `.mise.toml`, `.tool-versions`) in `working-directory` or a parent
+is the source of truth. Each job installs only the tools it needs. Pin versions
+in the caller repository:
+
+```toml
+[tools]
+go = "1.27.5"
+node = "24.24.0"
+terraform = "1.9.8"
+```
+
+For each tool a job needs, the version is chosen in this order:
+
+1. The workflow/action version input, when set (`go-version`, `go-version-file`,
+   `node-version`, `pnpm-version`, `bun-version`, `terraform-version`,
+   `tflint-version`, `helm-version`, `java-version`). A leading `v` is dropped and
+   Go's `stable` means `latest`. It is exported as `MISE_<TOOL>_VERSION`, so it
+   also applies to later steps in the job.
+2. The caller's mise config.
+3. The shared default, written as global mise config under
+   `$RUNNER_TEMP/mise/conf.d` (`MISE_CONFIG_DIR`); it never overrides project config.
+
+| Tool | Default without input or mise config |
+| --- | --- |
+| Go | latest |
+| Node | `.node-version`, `.nvmrc`, `engines.node`, then 24 |
+| pnpm, Bun, Yarn | `packageManager`, then latest (Yarn: 1.x) |
+| Terraform | latest |
+| TFLint | 0.64.0 |
+| Helm | 4.3.0 |
+| Java | `<distribution>-21` (`temurin-21`) |
+| Python, uv | latest; uv still enforces `requires-python` |
+
+The internal Node used by `release`, `code-duplication` and Renovate validation is
+pinned by the action (Node 26, or Renovate's `node-version`) and ignores caller
+config. Rust stays on `rust-toolchain.toml` through `actions-rust-lang/setup-rust-toolchain`.
+Docker, gcloud and setup-gradle actions are unchanged. If the caller commits a
+`mise.lock`, mise-action installs with `--locked`, so an explicit version input
+must also be in the lockfile. Go, uv and package-manager download caches are
+keyed on `go.sum`, `uv.lock` and the Node lockfile.
+
+`helm-lint.yaml` and the Node workflows call the composite actions at their
+pinned release commit, so they move to mise when internal pins are next updated.
+
 ## Config and failure behavior
 
 - YAML uses the same rules as Homeserver, Skills, Sup and Dotfiles: two-space
@@ -116,8 +164,12 @@ every transitive dependency.
   action revision. Set `config` to a path relative to `working-directory` for an
   explicit replacement. Both checks use the same resolver and policy. Project
   configs are not discovered implicitly, and formatting checks do not rewrite files.
-- Node resolves an explicit runtime, then `.node-version`, `.nvmrc`,
-  `package.json`'s `engines.node`, or Node 24. An ambiguous package-manager lockfile
+- Node follows [tool versions](#tool-versions-with-mise): an explicit
+  `node-version`, then mise config, then `.node-version`, `.nvmrc`,
+  `package.json`'s `engines.node`, or Node 24. npm ranges resolve to the newest
+  matching Node release. pnpm and Bun use their version input, then mise config,
+  then `packageManager`; Yarn uses mise config, then `packageManager`, then 1.x.
+  The lockfile keys a cache of the package manager's download store. An ambiguous package-manager lockfile
   requires an explicit choice. npm, pnpm, Yarn and Bun use frozen installs.
   pnpm security-policy overrides are opt-in; empty inputs preserve repository
   settings. `format-script` is opt-in. `check-script` and `lint-script` default to
@@ -133,7 +185,7 @@ every transitive dependency.
   installation and scanning to the SHA-pinned official `kucherenko/jscpd` action,
   then enforces its `exit-code` output. The selected release defaults to 5.4.0.
   Upstream downloads the prebuilt executable; no Rust toolchain or compilation
-  is needed. Node 24 prepares the config and runs upstream's report parser.
+  is needed. Node 26 from mise prepares the config and runs upstream's report parser.
   Configured reporters are retained; AI diagnostics accompany the scan unless
   `reporters` is explicitly set. Upstream also adds a JSON report for its outputs.
   SARIF uploads are disabled.
@@ -149,12 +201,15 @@ every transitive dependency.
   This is a small guardrail checker, not a full execution/security analyzer.
 
 Go tests accept a `runner` from the caller's OS matrix. Set `go-version-file` to
-`go.mod` or `go.work` to use the repository's toolchain requirement; it takes
-precedence over `go-version`. Race detection defaults to enabled. `vet` and
+`go.mod` or `go.work` to use its `toolchain` (else `go`) directive; it takes
+precedence over `go-version` and mise config. Module and build caches are keyed
+on `go.sum` and the Go version. Race detection defaults to enabled. `vet` and
 `build-target` add vet/build checks after tests without replacing consumer policy.
 
 Gradle validation uses the consumer's committed wrapper and accepts Java version,
-distribution, working directory, runner and task arguments. Arguments are split
+distribution, working directory, runner and task arguments. `distribution` is a
+mise Java vendor prefix (`temurin`, `zulu`, `corretto`, ...); setup-gradle keeps
+caching Gradle state. Arguments are split
 on whitespace and passed directly to the wrapper; shell expressions are not
 evaluated.
 
@@ -179,9 +234,9 @@ and `kubernetes-version` when reproducibility is required.
 
 | Action | Purpose |
 | --- | --- |
-| `go-lint` | Go setup, golangci-lint, formatting and optional govulncheck |
+| `go-lint` | Go via mise, golangci-lint, formatting and optional govulncheck |
 | `rust-check` | Rust setup/cache and locked workspace formatting, Clippy, tests and build |
-| `setup-node` | Runtime/package-manager detection, cache and frozen install |
+| `setup-node` | Node/package manager via mise, lockfile-keyed cache and frozen install |
 | `helm-lint-charts` | Chart dependency build, lint/render and optional schema validation |
 | `validate-workflow-security` | Structured action reference and credential policy checks |
 | `code-duplication` | Rust cpd with shared defaults, local overrides and preserved failure status |
@@ -433,11 +488,13 @@ tests live in one Cargo package. `src/main.rs` lists the supported operations;
 modules own filesystem, GitHub, Rust, Node, Helm, release and publishing behavior.
 Actions retain their existing inputs and outputs.
 
-Install Rust with rustfmt and Clippy, plus `actionlint`, `yamllint`, `shellcheck`,
-Helm, golangci-lint, Go, Node/npm and GitHub CLI. External ecosystem tools retain
-their own runtimes; the reusable Python workflows still serve Python projects.
+Install [mise](https://mise.jdx.dev) and run `mise install`. `mise.toml` pins
+actionlint, ShellCheck, yamllint (through uv), Helm, golangci-lint, Go and Node;
+Rust, rustfmt and Clippy come from `rust-toolchain.toml` through rustup. This
+repository's own workflows install from the same `mise.toml`.
 
 ```bash
+mise install
 cargo test --locked --all-targets
 cargo run --locked -- check
 ```

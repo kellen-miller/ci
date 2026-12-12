@@ -28,7 +28,6 @@ jobs:
           fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
         with:
-          toolchain: stable
           rustflags: ''
       - run: cargo build --locked
       - id: release
@@ -83,7 +82,6 @@ jobs:
           ref: ${{ needs.prepare-cli-version.outputs.commit }}
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
         with:
-          toolchain: stable
           target: ${{ matrix.target }}
           rustflags: ''
       - name: Install Linux static-link tools
@@ -131,7 +129,6 @@ jobs:
           fetch-depth: 0
       - uses: actions-rust-lang/setup-rust-toolchain@ecabd13d1c56bd1345c230e542e9144811ad706f
         with:
-          toolchain: stable
           rustflags: ''
       - run: cargo build --locked
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c

@@ -5,10 +5,10 @@ inputs:
     description: Directory containing go.mod
     default: .
   go-version:
-    description: Go version or supported setup-go constraint
-    default: stable
+    description: Overrides mise config; empty uses mise config, else the latest release (stable is an alias)
+    default: ''
   go-version-file:
-    description: Optional go.mod or go.work path; takes precedence over go-version
+    description: Optional go.mod or go.work path whose toolchain or go directive overrides go-version and mise config
     default: ''
   golangci-lint-version:
     description: golangci-lint version
@@ -25,11 +25,48 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+    - id: go-version
+      name: Select Go version
+      shell: bash
+      env:
+        GO_VERSION: ${{ inputs.go-version }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/mise/conf.d"
+        printf '[tools]\ngo = "latest"\n' > "$RUNNER_TEMP/mise/conf.d/go.toml"
+        echo "MISE_CONFIG_DIR=$RUNNER_TEMP/mise" >> "$GITHUB_ENV"
+        if [[ -n "$GO_VERSION_FILE" ]]; then
+          GO_VERSION="$(awk '$1 == "toolchain" {sub(/^go/, "", $2); toolchain = $2} $1 == "go" {go = $2} END {print toolchain ? toolchain : go}' "$GO_VERSION_FILE")"
+        fi
+        [[ "$GO_VERSION" != stable ]] || GO_VERSION=latest
+        GO_VERSION="${GO_VERSION#v}"
+        if [[ -n "$GO_VERSION" ]]; then
+          echo "MISE_GO_VERSION=$GO_VERSION" >> "$GITHUB_ENV"
+          echo "install-args=go@$GO_VERSION" >> "$GITHUB_OUTPUT"
+        else
+          echo "install-args=go" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Install Go
+      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
       with:
-        go-version: ${{ inputs.go-version-file == '' && inputs.go-version || '' }}
-        go-version-file: ${{ inputs.go-version-file }}
-        cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+        working_directory: ${{ inputs.working-directory }}
+        install_args: ${{ steps.go-version.outputs.install-args }}
+    - id: go-cache
+      name: Locate Go caches
+      shell: bash
+      run: |
+        {
+          echo "version=$(go env GOVERSION)"
+          echo "modules=$(go env GOMODCACHE)"
+          echo "build=$(go env GOCACHE)"
+        } >> "$GITHUB_OUTPUT"
+    - name: Cache Go modules and builds
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: |
+          ${{ steps.go-cache.outputs.modules }}
+          ${{ steps.go-cache.outputs.build }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-${{ hashFiles(format('{0}/go.sum', inputs.working-directory)) }}
     - name: Resolve config arguments
       id: config
       shell: bash

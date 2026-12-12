@@ -160,25 +160,22 @@ fn credentials_move_outside_workspace_with_platform_permissions() {
     assert!(environment.contains(&format!("GOOGLE_GHA_CREDS_PATH={path}")));
 }
 
-#[test]
-fn node_detection_uses_working_directory_and_node_file_precedence() {
-    let project = TempDir::new().unwrap();
-    fs::write(
-        project.path().join("package.json"),
-        r#"{"engines":{"node":">=22"}}"#,
-    )
-    .unwrap();
-    fs::write(project.path().join("pnpm-lock.yaml"), "").unwrap();
-    fs::write(project.path().join(".nvmrc"), "24\n").unwrap();
-    let output_path = project.path().join("outputs");
+/// Run node detection in `directory` and return its outputs and exported environment.
+fn detect_node(directory: &Path, workspace: &Path, node: &str) -> (String, String) {
+    let output_path = workspace.join("outputs");
+    let environment_path = workspace.join("environment");
     let output = invoke(
         "node",
-        project.path(),
+        directory,
         &[
             ("INPUT_PM", ""),
-            ("INPUT_NODE", ""),
+            ("INPUT_NODE", node),
+            ("INPUT_PNPM_VERSION", ""),
             ("INPUT_WD", "frontend"),
             ("GITHUB_OUTPUT", output_path.to_str().unwrap()),
+            ("GITHUB_ENV", environment_path.to_str().unwrap()),
+            ("GITHUB_WORKSPACE", workspace.to_str().unwrap()),
+            ("RUNNER_TEMP", workspace.to_str().unwrap()),
         ],
     );
     assert!(
@@ -186,10 +183,59 @@ fn node_detection_uses_working_directory_and_node_file_precedence() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let contents = fs::read_to_string(output_path).unwrap();
-    assert!(contents.contains("package-manager=pnpm"));
-    assert!(contents.contains("lockfile=frontend/pnpm-lock.yaml"));
-    assert!(contents.contains("node-version=24"));
+    (
+        fs::read_to_string(output_path).unwrap(),
+        fs::read_to_string(environment_path).unwrap(),
+    )
+}
+
+#[test]
+fn node_detection_pins_detected_versions_without_mise_config() {
+    let project = TempDir::new().unwrap();
+    fs::write(
+        project.path().join("package.json"),
+        r#"{"engines":{"node":">=22"}}"#,
+    )
+    .unwrap();
+    fs::write(project.path().join("pnpm-lock.yaml"), "").unwrap();
+    fs::write(project.path().join(".nvmrc"), "v24\n").unwrap();
+    let (outputs, environment) = detect_node(project.path(), project.path(), "");
+    assert!(outputs.contains("package-manager=pnpm"));
+    assert!(outputs.contains("lockfile=frontend/pnpm-lock.yaml"));
+    assert!(outputs.contains("node-version=24\n"));
+    assert!(outputs.contains("install-args=node@24 pnpm@latest\n"));
+    assert_eq!(
+        fs::read_to_string(project.path().join("mise/conf.d/node.toml")).unwrap(),
+        "[tools]\nnode = \"24\"\npnpm = \"latest\"\n"
+    );
+    assert!(environment.contains("MISE_CONFIG_DIR="));
+    assert!(!environment.contains("MISE_NODE_VERSION"));
+}
+
+#[test]
+fn node_detection_defers_to_mise_config_except_explicit_inputs() {
+    let workspace = TempDir::new().unwrap();
+    let project = workspace.path().join("frontend");
+    fs::create_dir(&project).unwrap();
+    fs::write(
+        workspace.path().join("mise.toml"),
+        "[tools]\nnode = \"22\"\n",
+    )
+    .unwrap();
+    fs::write(
+        project.join("package.json"),
+        r#"{"packageManager":"pnpm@10.2.1+sha512.abc"}"#,
+    )
+    .unwrap();
+    fs::write(project.join("pnpm-lock.yaml"), "").unwrap();
+    let (outputs, environment) = detect_node(&project, workspace.path(), "v26");
+    assert!(outputs.contains("install-args=node@26 pnpm\n"));
+    assert_eq!(
+        fs::read_to_string(workspace.path().join("mise/conf.d/node.toml")).unwrap(),
+        "[tools]\nnode = \"26\"\npnpm = \"10.2.1\"\n"
+    );
+    assert!(environment.contains("MISE_NODE_VERSION=26\n"));
+    assert!(!environment.contains("MISE_PNPM_VERSION"));
 }
 
 #[test]
