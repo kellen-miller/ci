@@ -36,7 +36,7 @@ Use workflows, actions and the shared Renovate preset from `kellen-miller/ci`.
 | `rust.yaml` | Rust formatting, Clippy and CI CLI regression tests |
 | `yaml.yaml` | YAML style validation with yamllint |
 | `github-actions.yaml` | Workflow syntax, embedded shell and security-policy validation |
-| `shell.yaml` | Shell source validation with ShellCheck |
+| `shell.yaml` | Run ShellCheck on `*.sh` under `.github/` and `scripts/` on PRs or via `workflow_call` |
 | `go-policy.yaml` | Bundled golangci-lint configuration validation |
 | `renovate.yaml` | Shared preset and repository config validation |
 | `release-validation.yaml` | Semantic-release dry-run integration tests |
@@ -467,14 +467,13 @@ Local checks and CI validate both JSON files with the pinned Renovate validator.
 
 ## Upstream actions used directly
 
-No wrappers are provided for Hadolint, yamllint, ShellCheck or semantic PR-title
+No wrappers are provided for Hadolint, yamllint or semantic PR-title
 validation. Use the upstream actions and own their inputs in the consumer:
 
 | Purpose | Action at audited pin |
 | --- | --- |
 | Dockerfile lint | `reviewdog/action-hadolint@2d0eb7c86a0ddd94eb625485f4cc2730e105edd8` |
 | YAML lint | `reviewdog/action-yamllint@de68272fdca5f2a961fb309e0d2e13c2eb186d9e` |
-| Shell lint | `reviewdog/action-shellcheck@0722bbdb0d47f04c1b53b8734d2422ac63a45ec6` |
 | PR title | `amannn/action-semantic-pull-request@48f256284bd46cdaab1048c3721360e808335d50` |
 
 For Reviewdog, use `reporter: local`, `filter_mode: nofilter`, `fail_level: any`.
