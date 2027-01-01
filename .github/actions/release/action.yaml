@@ -52,7 +52,7 @@ runs:
   steps:
     # Release tooling pins its own Node, isolated from the caller's mise config.
     - name: Install Node for release tooling
-      uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
       env:
         MISE_NODE_VERSION: '26'
       with:
